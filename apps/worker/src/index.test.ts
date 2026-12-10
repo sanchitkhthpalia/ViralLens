@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { startWorker } from './index';
 
 const config = loadServerConfig({
-  DATABASE_URL: 'postgres://docchat:docchat@localhost:5433/docchat_test',
+  APP_DATABASE_URL: 'postgres://docchat_app:docchat_app_dev_password@localhost:5433/docchat_test',
   SESSION_SECRET: 'x'.repeat(32),
 });
 

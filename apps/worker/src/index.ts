@@ -1,5 +1,12 @@
 import type { Logger, ServerConfig } from '@docchat/shared';
 
+/**
+ * withUser timeout for ingestion writes: hundreds of chunks with embeddings
+ * and the file bytes go in one transaction, which the 10 s request default
+ * would cut off. Pass it explicitly: withUser(id, fn, { timeoutMs }).
+ */
+export const INGESTION_TX_TIMEOUT_MS = 60_000;
+
 export interface WorkerHandle {
   stop(): Promise<void>;
 }

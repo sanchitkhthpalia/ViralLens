@@ -8,10 +8,10 @@ x-db-image: &db-image pgvector/pgvector:0.8.7-pg17-bookworm
 # URLs point at localhost for `npm run dev`.
 x-app-env: &app-env
   NODE_ENV: ${NODE_ENV:-development}
-  DATABASE_URL: postgres://${POSTGRES_USER:-docchat}:${POSTGRES_PASSWORD:-docchat}@postgres:5432/${POSTGRES_DB:-docchat}
-  APP_DB_USER: ${APP_DB_USER:-docchat_app}
-  APP_DB_PASSWORD: ${APP_DB_PASSWORD:-docchat_app_dev_password}
-  APP_DATABASE_URL: postgres://${APP_DB_USER:-docchat_app}:${APP_DB_PASSWORD:-docchat_app_dev_password}@postgres:5432/${POSTGRES_DB:-docchat}
+  # The app connects as docchat_app, which cannot bypass RLS. The owner
+  # connection is blanked so a DATABASE_URL in .env never reaches api or worker.
+  DATABASE_URL: ''
+  APP_DATABASE_URL: postgres://docchat_app:${APP_DB_PASSWORD:-docchat_app_dev_password}@postgres:5432/${POSTGRES_DB:-docchat}
   # Dev default, refused when NODE_ENV=production.
   SESSION_SECRET: ${SESSION_SECRET:-dev-only-session-secret-not-for-production}
 
@@ -62,7 +62,11 @@ services:
     command: ['node', '--enable-source-maps', 'dist/migrate.js']
     env_file: *app-env-file
     environment:
-      <<: *app-env
+      NODE_ENV: ${NODE_ENV:-development}
+      # Owner connection: only this service gets it.
+      DATABASE_URL: postgres://${POSTGRES_USER:-docchat}:${POSTGRES_PASSWORD:-docchat}@postgres:5432/${POSTGRES_DB:-docchat}
+      # docchat_app is created (or updated) with this password.
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:-docchat_app_dev_password}
     depends_on:
       postgres:
         condition: service_healthy

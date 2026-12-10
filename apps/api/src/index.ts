@@ -1,9 +1,22 @@
+import { createDb } from '@docchat/db';
 import { createLogger, loadServerConfig } from '@docchat/shared';
 import { createApp } from './app';
 import { maybeStartWorker } from './worker';
 
 const config = loadServerConfig();
 const logger = createLogger('api', config.LOG_LEVEL);
+
+// Refuse to start if the database role could bypass row-level security.
+const db = createDb(config.APP_DATABASE_URL, { applicationName: 'docchat-api' });
+try {
+  await db.assertSafeRole();
+} catch (error) {
+  logger.error('database role check failed', {
+    error: error instanceof Error ? error.name : 'UnknownError',
+    detail: error instanceof Error && error.name === 'UnsafeRoleError' ? error.message : null,
+  });
+  process.exit(1);
+}
 
 const app = createApp({ logger });
 const server = app.listen(config.PORT, () => {
@@ -19,7 +32,9 @@ async function shutdown(signal: string): Promise<void> {
   stopping = true;
   logger.info('shutting down', { signal });
   await worker?.stop();
-  server.close(() => process.exit(0));
+  server.close(() => {
+    void db.close().finally(() => process.exit(0));
+  });
   // Don't wait forever on open keep-alive connections.
   setTimeout(() => process.exit(0), 10_000).unref();
 }

@@ -14,6 +14,7 @@ describe('loadServerConfig', () => {
     expect(config.MAX_FILE_SIZE_MB).toBe(10);
     expect(config.USER_STORAGE_LIMIT_MB).toBe(25);
     expect(config.INGESTION_CONCURRENCY).toBe(1);
+    expect(config.GLOBAL_STORAGE_CAP_MB).toBe(700);
     expect(config.RUN_WORKER_IN_API).toBe(false);
     expect(config.RERANKER_ENABLED).toBe(true);
     expect(config.GROQ_API_KEY).toBeUndefined();
@@ -38,6 +39,12 @@ describe('loadServerConfig', () => {
     delete env.SESSION_SECRET;
     expect(() => loadServerConfig(env)).toThrow(ConfigError);
     expect(() => loadServerConfig(env)).toThrow(/SESSION_SECRET/);
+  });
+
+  it('requires APP_DATABASE_URL', () => {
+    const env = { ...exampleEnv };
+    delete env.APP_DATABASE_URL;
+    expect(() => loadServerConfig(env)).toThrow(/APP_DATABASE_URL/);
   });
 
   it('rejects a non-numeric limit', () => {

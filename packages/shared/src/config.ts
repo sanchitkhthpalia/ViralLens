@@ -22,11 +22,10 @@ export const serverConfigSchema = z
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
     LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).default('info'),
 
-    DATABASE_URL: z.url(),
-    // Used from Phase 1 on, when the app role exists.
-    APP_DATABASE_URL: optionalString,
-    APP_DB_USER: z.string().min(1).default('docchat_app'),
-    APP_DB_PASSWORD: optionalString,
+    // The app connects as docchat_app, which cannot bypass RLS. The owner
+    // connection (DATABASE_URL) is read only by `npm run db:migrate`, so the
+    // api and worker never hold it.
+    APP_DATABASE_URL: z.url(),
 
     PORT: z.coerce.number().int().min(1).max(65535).default(4000),
     SESSION_SECRET: z.string().min(32, 'must be at least 32 characters'),
@@ -50,7 +49,7 @@ export const serverConfigSchema = z
     MAX_FILE_SIZE_MB: positiveInt(10),
     USER_STORAGE_LIMIT_MB: positiveInt(25),
     USER_MAX_DOCUMENTS: positiveInt(20),
-    GLOBAL_STORAGE_CAP_MB: positiveInt(350),
+    GLOBAL_STORAGE_CAP_MB: positiveInt(700),
     QUESTIONS_PER_HOUR: positiveInt(30),
     DAILY_LLM_CALL_CAP: positiveInt(800),
   })
