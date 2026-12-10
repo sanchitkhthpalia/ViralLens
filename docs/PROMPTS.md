@@ -263,7 +263,9 @@ All API calls go to /api/* on the same origin (Next.js rewrites).
 Pages:
 - Wake-up: on page load, ping /api/health. Until it answers, show "Waking up the server, this can take
   up to a minute on the free tier".
-- Sign up / log in.
+- Sign up / log in. After signup, immediately call login with the same credentials. If login
+  succeeds, go straight to the library. If it fails, show "Couldn't sign you in. If you already
+  have an account, log in with your existing password." The API stays exactly as it is.
 - Library: upload by drag and drop with per-file progress (parsing page X/Y), a status for each
   document, version history, a "new version of X?" prompt, storage usage ("12 MB of 25 MB used"), and
   delete with a confirmation that says exactly what will be removed, including answers that cited it.
