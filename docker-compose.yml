@@ -1,7 +1,23 @@
 # `docker compose up` starts the whole stack from a fresh clone, no .env needed.
 # Values from .env (if present) override the dev defaults below.
+# For hot reload instead: `docker compose up postgres postgres-test`, then `npm run dev`.
 
 x-db-image: &db-image pgvector/pgvector:0.8.7-pg17-bookworm
+
+# Settings that differ inside the compose network. These override .env, whose
+# URLs point at localhost for `npm run dev`.
+x-app-env: &app-env
+  NODE_ENV: ${NODE_ENV:-development}
+  DATABASE_URL: postgres://${POSTGRES_USER:-docchat}:${POSTGRES_PASSWORD:-docchat}@postgres:5432/${POSTGRES_DB:-docchat}
+  APP_DB_USER: ${APP_DB_USER:-docchat_app}
+  APP_DB_PASSWORD: ${APP_DB_PASSWORD:-docchat_app_dev_password}
+  APP_DATABASE_URL: postgres://${APP_DB_USER:-docchat_app}:${APP_DB_PASSWORD:-docchat_app_dev_password}@postgres:5432/${POSTGRES_DB:-docchat}
+  # Dev default, refused when NODE_ENV=production.
+  SESSION_SECRET: ${SESSION_SECRET:-dev-only-session-secret-not-for-production}
+
+x-app-env-file: &app-env-file
+  - path: .env
+    required: false
 
 services:
   postgres:
@@ -36,6 +52,74 @@ services:
       interval: 2s
       timeout: 3s
       retries: 30
+
+  # Applies migrations once, then exits. api and worker start after it succeeds.
+  migrate:
+    image: docchat-api:local
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    command: ['node', '--enable-source-maps', 'dist/migrate.js']
+    env_file: *app-env-file
+    environment:
+      <<: *app-env
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    image: docchat-api:local
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    env_file: *app-env-file
+    environment:
+      <<: *app-env
+      PORT: '4000'
+      # The worker runs as its own service here.
+      RUN_WORKER_IN_API: 'false'
+    ports:
+      - '${API_PORT:-4000}:4000'
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://localhost:4000/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))",
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 5s
+
+  worker:
+    image: docchat-worker:local
+    build:
+      context: .
+      dockerfile: apps/worker/Dockerfile
+    env_file: *app-env-file
+    environment:
+      <<: *app-env
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  web:
+    image: docchat-web:local
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+      args:
+        API_URL: http://api:4000
+    ports:
+      - '${WEB_PORT:-3000}:3000'
+    depends_on:
+      api:
+        condition: service_healthy
 
 volumes:
   pgdata:
