@@ -1,10 +1,9 @@
 import { afterAll, describe, expect, it } from 'vitest';
+import { testOwnerUrl } from '../test/env';
 import { createPool } from './pool';
 
 // Runs against the postgres-test service from docker compose.
-const url =
-  process.env.TEST_DATABASE_URL ?? 'postgres://docchat:docchat@localhost:5433/docchat_test';
-const pool = createPool(url, { applicationName: 'docchat-test', max: 1 });
+const pool = createPool(testOwnerUrl, { applicationName: 'docchat-test', max: 1 });
 
 afterAll(async () => {
   await pool.end();

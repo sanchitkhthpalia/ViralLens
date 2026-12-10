@@ -25,6 +25,9 @@ FROM base AS runtime
 ENV NODE_ENV=production
 RUN npm ci --omit=dev --workspace @docchat/api && npm cache clean --force
 COPY --from=build /app/apps/api/dist apps/api/dist
+# SQL migrations for dist/migrate.js (the compose migrate service).
+COPY packages/db/migrations packages/db/migrations
+ENV MIGRATIONS_DIR=/app/packages/db/migrations
 WORKDIR /app/apps/api
 USER node
 EXPOSE 4000
