@@ -1,0 +1,10 @@
+{
+  "name": "@docchat/eval",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "eval": "tsx --env-file-if-exists=../.env src/run.ts",
+    "typecheck": "tsc --noEmit"
+  }
+}
