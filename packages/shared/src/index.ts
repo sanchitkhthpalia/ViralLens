@@ -12,6 +12,7 @@ export {
   PASSWORD_MAX_LENGTH,
   PASSWORD_MIN_LENGTH,
   signupRequestSchema,
+  signupsPausedMessage,
   tooManyAttemptsMessage,
   type AuthUser,
   type ErrorResponse,

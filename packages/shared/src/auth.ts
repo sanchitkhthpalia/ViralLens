@@ -52,3 +52,9 @@ export function tooManyAttemptsMessage(retryAfterSeconds: number): string {
   const minutes = Math.max(1, Math.ceil(retryAfterSeconds / 60));
   return `Too many attempts. Please wait ${minutes} minute${minutes === 1 ? '' : 's'} and try again.`;
 }
+
+/** Shown when the global signup cap is reached. */
+export function signupsPausedMessage(retryAfterSeconds: number): string {
+  const minutes = Math.max(1, Math.ceil(retryAfterSeconds / 60));
+  return `Sign-ups are paused for a short while because of high demand. Please try again in ${minutes} minute${minutes === 1 ? '' : 's'}.`;
+}

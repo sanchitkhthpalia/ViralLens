@@ -67,6 +67,9 @@ export const serverConfigSchema = z
     AUTH_LOGIN_WINDOW_MINUTES: positiveInt(15),
     AUTH_SIGNUP_MAX_PER_IP: positiveInt(5),
     AUTH_SIGNUP_WINDOW_MINUTES: positiveInt(60),
+    // Backstop that doesn't depend on client IPs, which a proxy may not
+    // report reliably. Protects free-tier storage from mass signups.
+    AUTH_SIGNUP_GLOBAL_MAX_PER_HOUR: positiveInt(100),
     DAILY_LLM_CALL_CAP: positiveInt(800),
   })
   .superRefine((config, ctx) => {

@@ -1,6 +1,7 @@
 import { createDb } from '@docchat/db';
 import { createLogger, loadServerConfig } from '@docchat/shared';
 import { createApp } from './app';
+import { createPasswordHasher } from './auth/passwords';
 import { maybeStartWorker } from './worker';
 
 const config = loadServerConfig();
@@ -18,7 +19,10 @@ try {
   process.exit(1);
 }
 
-const app = createApp({ logger });
+const passwords = createPasswordHasher();
+await passwords.warmUp();
+
+const app = createApp({ logger, db, config, passwords });
 const server = app.listen(config.PORT, () => {
   logger.info('api listening', { port: config.PORT, workerInProcess: config.RUN_WORKER_IN_API });
 });
