@@ -29,6 +29,17 @@ export const serverConfigSchema = z
 
     PORT: z.coerce.number().int().min(1).max(65535).default(4000),
     SESSION_SECRET: z.string().min(32, 'must be at least 32 characters'),
+    SESSION_TTL_DAYS: positiveInt(7),
+    // The browser-facing origin. State-changing requests must come from it
+    // (CSRF check). Stored as a bare origin, without a trailing slash.
+    WEB_ORIGIN: z
+      .url()
+      .default('http://localhost:3000')
+      .transform((value) => new URL(value).origin),
+    // Proxies in front of the api (the Next.js rewrite, Render's load
+    // balancer). Express takes the client IP from X-Forwarded-For this many
+    // hops back, so a client can't spoof it by adding its own entries.
+    TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(5).default(1),
     RUN_WORKER_IN_API: flag(false),
 
     LLM_PROVIDER: z.enum(['groq', 'ollama']).default('groq'),
@@ -51,6 +62,11 @@ export const serverConfigSchema = z
     USER_MAX_DOCUMENTS: positiveInt(20),
     GLOBAL_STORAGE_CAP_MB: positiveInt(700),
     QUESTIONS_PER_HOUR: positiveInt(30),
+    AUTH_LOGIN_MAX_PER_IP: positiveInt(20),
+    AUTH_LOGIN_MAX_PER_EMAIL: positiveInt(10),
+    AUTH_LOGIN_WINDOW_MINUTES: positiveInt(15),
+    AUTH_SIGNUP_MAX_PER_IP: positiveInt(5),
+    AUTH_SIGNUP_WINDOW_MINUTES: positiveInt(60),
     DAILY_LLM_CALL_CAP: positiveInt(800),
   })
   .superRefine((config, ctx) => {
@@ -59,6 +75,13 @@ export const serverConfigSchema = z
         code: 'custom',
         path: ['SESSION_SECRET'],
         message: 'the dev default is not allowed in production',
+      });
+    }
+    if (config.NODE_ENV === 'production' && !config.WEB_ORIGIN.startsWith('https://')) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['WEB_ORIGIN'],
+        message: 'must be an https origin in production',
       });
     }
   });

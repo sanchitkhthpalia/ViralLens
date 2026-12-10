@@ -41,6 +41,22 @@ describe('loadServerConfig', () => {
     expect(() => loadServerConfig(env)).toThrow(/SESSION_SECRET/);
   });
 
+  it('normalizes WEB_ORIGIN to a bare origin', () => {
+    const config = loadServerConfig({ ...exampleEnv, WEB_ORIGIN: 'https://docchat.example/' });
+    expect(config.WEB_ORIGIN).toBe('https://docchat.example');
+  });
+
+  it('requires an https WEB_ORIGIN in production', () => {
+    expect(() =>
+      loadServerConfig({
+        ...exampleEnv,
+        NODE_ENV: 'production',
+        SESSION_SECRET: 'p'.repeat(40),
+        WEB_ORIGIN: 'http://docchat.example',
+      }),
+    ).toThrow(/WEB_ORIGIN/);
+  });
+
   it('requires APP_DATABASE_URL', () => {
     const env = { ...exampleEnv };
     delete env.APP_DATABASE_URL;
