@@ -1,0 +1,87 @@
+import { z } from 'zod';
+
+/**
+ * The SESSION_SECRET docker compose uses when no .env exists. Fine for local
+ * dev, refused in production.
+ */
+export const DEV_SESSION_SECRET = 'dev-only-session-secret-not-for-production';
+
+// Env values are strings. An empty value (`GROQ_API_KEY=`) counts as unset.
+const optionalString = z
+  .string()
+  .trim()
+  .optional()
+  .transform((value) => (value === '' ? undefined : value));
+
+const flag = (defaultValue: boolean) => z.stringbool().default(defaultValue);
+const positiveInt = (defaultValue: number) =>
+  z.coerce.number().int().positive().default(defaultValue);
+
+export const serverConfigSchema = z
+  .object({
+    NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+    LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).default('info'),
+
+    DATABASE_URL: z.url(),
+    // Used from Phase 1 on, when the app role exists.
+    APP_DATABASE_URL: optionalString,
+    APP_DB_USER: z.string().min(1).default('docchat_app'),
+    APP_DB_PASSWORD: optionalString,
+
+    PORT: z.coerce.number().int().min(1).max(65535).default(4000),
+    SESSION_SECRET: z.string().min(32, 'must be at least 32 characters'),
+    RUN_WORKER_IN_API: flag(false),
+
+    LLM_PROVIDER: z.enum(['groq', 'ollama']).default('groq'),
+    LLM_MODEL: z.string().min(1).default('llama-3.3-70b-versatile'),
+    // Only needed when an LLM call is made, so the app can start without it.
+    GROQ_API_KEY: optionalString,
+    OLLAMA_URL: z.url().default('http://localhost:11434'),
+
+    EMBEDDING_MODEL: z.string().min(1).default('Xenova/bge-small-en-v1.5'),
+    RERANKER_MODEL: z.string().min(1).default('Xenova/ms-marco-MiniLM-L-6-v2'),
+
+    RERANKER_ENABLED: flag(true),
+    OCR_ENABLED: flag(true),
+    SUMMARIES_ENABLED: flag(true),
+    SUPPORT_CHECK_ENABLED: flag(false),
+    INGESTION_CONCURRENCY: positiveInt(1),
+
+    MAX_FILE_SIZE_MB: positiveInt(10),
+    USER_STORAGE_LIMIT_MB: positiveInt(25),
+    USER_MAX_DOCUMENTS: positiveInt(20),
+    GLOBAL_STORAGE_CAP_MB: positiveInt(350),
+    QUESTIONS_PER_HOUR: positiveInt(30),
+    DAILY_LLM_CALL_CAP: positiveInt(800),
+  })
+  .superRefine((config, ctx) => {
+    if (config.NODE_ENV === 'production' && config.SESSION_SECRET === DEV_SESSION_SECRET) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['SESSION_SECRET'],
+        message: 'the dev default is not allowed in production',
+      });
+    }
+  });
+
+export type ServerConfig = z.infer<typeof serverConfigSchema>;
+
+export class ConfigError extends Error {
+  override name = 'ConfigError';
+}
+
+/**
+ * Parses and validates server env. On failure the error names each bad
+ * variable and the rule it broke, never its value, so secrets stay out of logs.
+ */
+export function loadServerConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
+  const result = serverConfigSchema.safeParse(env);
+  if (result.success) {
+    return result.data;
+  }
+  const problems = result.error.issues.map((issue) => {
+    const name = issue.path.join('.') || '(root)';
+    return `  ${name}: ${issue.message}`;
+  });
+  throw new ConfigError(`Invalid environment configuration:\n${problems.join('\n')}`);
+}

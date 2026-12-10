@@ -1,0 +1,12 @@
+node_modules
+dist
+.next
+coverage
+package-lock.json
+next-env.d.ts
+eval/docs
+eval/fixtures
+
+# Hand-written guides, kept as authored
+CLAUDE.md
+docs/PROMPTS.md
