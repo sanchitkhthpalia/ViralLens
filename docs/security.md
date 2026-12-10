@@ -9,11 +9,11 @@ tests in `packages/db/src/*.test.ts`.
 
 ## Roles
 
-| Role                                                 | Login | Purpose                                                                                                                                                                          |
-| ---------------------------------------------------- | ----- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| owner (`docchat` in compose, `neondb_owner` on Neon) | yes   | Runs migrations and owns every table. The api and worker never get its credentials: `DATABASE_URL` is read only by `npm run db:migrate`, and compose blanks it for app services. |
-| `docchat_app`                                        | yes   | The only role the app connects as. No `SUPERUSER`, no `BYPASSRLS`, owns nothing, cannot create objects. SELECT, INSERT, UPDATE and DELETE on user tables only.                   |
-| `docchat_auth`                                       | no    | Owns the two auth lookup functions. Can read only the columns those lookups need.                                                                                                |
+| Role                                                 | Login | Purpose                                                                                                                                                                           |
+| ---------------------------------------------------- | ----- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| owner (`docchat` in compose, `neondb_owner` on Neon) | yes   | Runs migrations and owns every table. The api and worker never get its credentials: `DATABASE_URL` is read only by `npm run db:migrate`, and compose blanks it for app services.  |
+| `docchat_app`                                        | yes   | The only role the app connects as. No `SUPERUSER`, no `BYPASSRLS`, owns nothing in `public` or `auth`. SELECT, INSERT, UPDATE and DELETE on user tables. CREATE only in `pgboss`. |
+| `docchat_auth`                                       | no    | Owns the two auth lookup functions. Can read only the columns those lookups need.                                                                                                 |
 
 The migration runner creates `docchat_app` with SQL and sets its password from `APP_DB_PASSWORD`.
 On Neon this matters: roles created in the Neon console or API become members of `neon_superuser`,
@@ -186,13 +186,57 @@ through unchanged. So in compose, per-IP limits can be spoofed, and the per-emai
 are what hold. Vercel sets `X-Forwarded-For` at its edge. The right `TRUST_PROXY_HOPS` for Vercel
 to Render has to be checked against the deployed app (Phase 13).
 
+## Uploads and files
+
+The code is in `apps/api/src/documents/`.
+
+- **Type from the bytes.** The extension and the browser's Content-Type are ignored. A PDF needs
+  `%PDF-` in its first 1024 bytes. A DOCX must be a ZIP whose central directory lists
+  `[Content_Types].xml` and `word/document.xml`; other ZIP formats (ODT, XLSX) are rejected.
+  Text must be valid UTF-8 with no NUL bytes. The check reads the ZIP directory only and never
+  decompresses anything.
+- **Limits.** The upload rate limit is checked before the body is read. multer keeps the file in
+  memory, with a hard size limit and one file per request, so nothing touches the local disk.
+  Then, in one transaction, under one transaction-scoped advisory lock, so concurrent uploads
+  can't both pass a check that only one fits in:
+  - the per-user document count,
+  - the per-user storage, counting every stored version,
+  - the global cap, compared against `pg_database_size()`. That covers files, chunks, embeddings,
+    indexes and the queue, the same thing Neon's free storage limit counts. The query returns
+    one number and nothing about any user.
+- **One transaction.** The document, version, file bytes, progress row and pg-boss job are
+  written together. A failed upload leaves none of them.
+- **Serving files.** `GET /documents/:id/versions/:vid/file` reads the bytes in `withUser`, so RLS
+  applies, and sends them after the transaction ends. The version must belong to the document in
+  the URL. Headers: `Content-Disposition: attachment`, `Cache-Control: private, no-store`,
+  `X-Content-Type-Options: nosniff`, and `Content-Security-Policy: default-src 'none'; sandbox`, so
+  a file the browser renders anyway runs nothing. There is no public URL for any file.
+- **Logs** carry document and version ids, the detected type, size and timing. Never the filename,
+  title or content.
+
+## Job queue
+
+pg-boss 12 keeps its tables in the `pgboss` schema. It installs and upgrades them itself, and
+creates a table per queue at runtime, so `docchat_app` has `CREATE` on `pgboss`, and nowhere else
+(a test checks every schema). Running pg-boss as the app role is what lets an upload enqueue its
+job inside the same `withUser` transaction as the document rows.
+
+- **Payloads** are validated to hold exactly four ids: user, document, version and ingestion
+  job. No file names, no content.
+- **The worker re-checks access.** It runs every query in `withUser(payload.userId)`, so a job
+  whose user id doesn't match the version's owner finds no rows and does nothing (tested).
+- **Retention.** Completed jobs are deleted an hour after they finish, by pg-boss maintenance,
+  which runs in the worker process. pg-boss 12 has no separate archive table.
+- **Not covered by RLS.** The `pgboss` tables have no RLS. They hold ids only.
+
 ## Tables without RLS
 
 - `schema_migrations`: migration bookkeeping. `docchat_app` has no access to it.
 - `llm_daily_usage`: the global daily LLM call counter. It holds a date and a number, no user
   data.
-- `auth_rate_limits`: login and signup attempt counters, keyed by HMACs of IPs and emails. Rows
-  are purged after a day.
+- `auth_rate_limits`: login, signup and upload attempt counters, keyed by HMACs of IPs, emails and
+  user ids. Rows are purged after a day.
+- The `pgboss` schema: queue tables holding job ids and state. See Job queue.
 
 A test fails if any other table in `public` lacks RLS, FORCE or a policy, or is missing from the
 isolation tests.
@@ -214,6 +258,10 @@ once.
 - There is no email verification, because sending email needs a provider. Someone can sign up
   with an address they don't own. They can't take over an existing account, and signup gives no
   hint that an address is registered.
+- The self-hosted Next.js proxy (compose) buffers request bodies up to `MAX_FILE_SIZE_MB` + 1 MB.
+  A larger upload gets a raw 500 from Next before the api sees it. The web app must check the file
+  size before uploading (Phase 10). Vercel documents no body limit for external rewrites, only a
+  120 s proxy timeout. A 10 MB upload through Vercel has to be tested in Phase 13.
 - Wherever client IPs can be spoofed (see Client IPs above), one client can try one password
   against many accounts without hitting the per-IP limit. The per-email limit still caps attempts
   on each account.
@@ -223,11 +271,14 @@ once.
 | Test file                              | What it shows                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `isolation.test.ts`                    | For every user-owned table, user B's `SELECT`, `UPDATE` and `DELETE` with no `WHERE` clause touch none of A's rows. B can't delete A's row by id, reassign rows to A, insert rows claiming A's id, or point rows at A's parents. With no context the app role sees nothing. `row_security = off`, policy changes, `TRUNCATE`, `SET ROLE`, `ALTER ROLE ... BYPASSRLS` and `CREATE` are denied. A coverage check covers every table. |
-| `rls.test.ts`                          | ENABLE, FORCE and a policy on every user table. No TRUNCATE, REFERENCES or TRIGGER grants, no CREATE on `public`.                                                                                                                                                                                                                                                                                                                  |
+| `rls.test.ts`                          | ENABLE, FORCE and a policy on every user table. No TRUNCATE, REFERENCES or TRIGGER grants on `public` tables. `pgboss` is the only schema where the app role can create objects.                                                                                                                                                                                                                                                   |
 | `auth-functions.test.ts`               | Function definitions (uuid return, SECURITY DEFINER, empty search_path, owner, no PUBLIC execute). Expired, revoked and unknown sessions return NULL. `docchat_auth` is denied password hashes, other tables and all writes.                                                                                                                                                                                                       |
 | `db.test.ts`                           | `withUser` scoping, commit, rollback, the closed `tx`, both timeouts, and `assertSafeRole` passing for `docchat_app` and failing for the owner.                                                                                                                                                                                                                                                                                    |
 | `apps/api/src/auth/auth.test.ts`       | Signup, taken-email signup with an identical response, login, wrong password, unknown email (dummy verify, same response), rehash, cookie flags, only the token hash stored, expired and revoked sessions, protected routes without a session, B's session resolving only to B, B unable to revoke A's session, CSRF rejections.                                                                                                   |
 | `apps/api/src/auth/rate-limit.test.ts` | Per-email, per-IP and global signup limits with `Retry-After`, the trusted-hop IP rule, and no raw emails or IPs in the counter table.                                                                                                                                                                                                                                                                                             |
+| `queue.test.ts`                        | A job sent in a committed transaction is stored with exactly four ids; one sent in a rolled-back transaction is gone; extra payload fields are refused; `assertSafeRole` still passes after pg-boss created its tables.                                                                                                                                                                                                            |
+| `apps/api/src/documents/*.test.ts`     | Type detection on real PDF, DOCX, ODT and text files. Every upload rejection with its message and status. Per-file, per-user, document count, global and rate limits. Nothing stored after a rejection. File download bytes and headers. Every endpoint 404 for B on A's documents, including mixed document and version ids, and 401 without a session.                                                                           |
+| `apps/worker/src/index.test.ts`        | A queued version becomes ready; a deleted document's job is skipped; a payload naming another user changes nothing.                                                                                                                                                                                                                                                                                                                |
 | `schema.test.ts`                       | `security_invoker` on `current_chunks`, the HNSW and GIN indexes, one current version per document, composite keys on every child table.                                                                                                                                                                                                                                                                                           |
 
 The tests were checked against deliberate breakage: removing RLS from `chunks` fails 7 of them,
