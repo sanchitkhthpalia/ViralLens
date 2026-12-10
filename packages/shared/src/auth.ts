@@ -32,7 +32,10 @@ export interface MessageResponse {
 }
 
 export interface ErrorResponse {
+  /** A message the UI can show as-is. */
   error: string;
+  /** Present when the UI may want to react to a specific case. */
+  code?: string;
 }
 
 /** Messages the web app shows as they are. */

@@ -62,6 +62,7 @@ export const serverConfigSchema = z
     USER_MAX_DOCUMENTS: positiveInt(20),
     GLOBAL_STORAGE_CAP_MB: positiveInt(700),
     QUESTIONS_PER_HOUR: positiveInt(30),
+    UPLOADS_PER_HOUR: positiveInt(30),
     AUTH_LOGIN_MAX_PER_IP: positiveInt(20),
     AUTH_LOGIN_MAX_PER_EMAIL: positiveInt(10),
     AUTH_LOGIN_WINDOW_MINUTES: positiveInt(15),

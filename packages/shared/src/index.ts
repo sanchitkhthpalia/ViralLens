@@ -22,3 +22,19 @@ export {
   type SignupRequest,
 } from './auth';
 export { INGEST_QUEUE, ingestJobSchema, type IngestJob } from './jobs';
+export {
+  DOCUMENT_MESSAGES,
+  formatMegabytes,
+  MIME_TYPES,
+  TITLE_MAX_LENGTH,
+  UPLOAD_MESSAGES,
+  type DocumentDto,
+  type DocumentListResponse,
+  type DocumentResponse,
+  type DocumentStatusResponse,
+  type FileKind,
+  type UploadErrorCode,
+  type UsageResponse,
+  type VersionDto,
+  type VersionStatus,
+} from './documents';
