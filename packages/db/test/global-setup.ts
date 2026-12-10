@@ -15,6 +15,7 @@ export default async function setup(): Promise<void> {
   await client.connect();
   try {
     await client.query(`
+      DROP SCHEMA IF EXISTS pgboss CASCADE;
       DROP SCHEMA IF EXISTS auth CASCADE;
       DROP SCHEMA public CASCADE;
       CREATE SCHEMA public;`);

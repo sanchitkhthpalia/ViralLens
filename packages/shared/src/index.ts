@@ -21,3 +21,4 @@ export {
   type MessageResponse,
   type SignupRequest,
 } from './auth';
+export { INGEST_QUEUE, ingestJobSchema, type IngestJob } from './jobs';

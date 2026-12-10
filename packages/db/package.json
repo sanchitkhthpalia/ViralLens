@@ -15,6 +15,8 @@
     "@types/pg": "^8.23.1"
   },
   "dependencies": {
-    "pg": "^8.23.1"
+    "@docchat/shared": "*",
+    "pg": "^8.23.1",
+    "pg-boss": "^12.41.0"
   }
 }

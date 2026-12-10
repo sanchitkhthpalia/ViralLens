@@ -1,0 +1,98 @@
+import { INGEST_QUEUE, ingestJobSchema, type IngestJob, type Logger } from '@docchat/shared';
+import { PgBoss } from 'pg-boss';
+import type { UserTx } from './db';
+
+export interface QueueOptions {
+  /** The app role's connection string (APP_DATABASE_URL). */
+  connectionString: string;
+  applicationName: string;
+  /** Run pg-boss maintenance (deleting old jobs). The worker does; the api doesn't. */
+  supervise: boolean;
+  logger: Logger;
+  /** Seconds between polls when LISTEN/NOTIFY is unavailable. Tests lower it. */
+  pollingIntervalSeconds?: number;
+}
+
+export interface Queue {
+  /**
+   * Enqueues an ingestion job inside the caller's transaction, so the job
+   * exists exactly when the document rows do.
+   */
+  sendIngest(tx: UserTx, job: IngestJob): Promise<string>;
+  /** Runs handler for ingestion jobs, at most `concurrency` at a time in this process. */
+  workIngest(concurrency: number, handler: (job: IngestJob) => Promise<void>): Promise<void>;
+  stop(): Promise<void>;
+}
+
+// Ingestion jobs. Completed jobs are deleted after an hour: they hold only
+// IDs, and Phase 8 also deletes a document's jobs when the document goes.
+const INGEST_QUEUE_OPTIONS = {
+  retryLimit: 2,
+  retryDelay: 30,
+  retryBackoff: true,
+  // A long scanned PDF with OCR can take a while on a small host.
+  expireInSeconds: 30 * 60,
+  deleteAfterSeconds: 60 * 60,
+} as const;
+
+export async function startQueue(options: QueueOptions): Promise<Queue> {
+  const boss = new PgBoss({
+    connectionString: options.connectionString,
+    application_name: options.applicationName,
+    schema: 'pgboss',
+    // The schema exists (migration 0006). pg-boss creates its tables in it.
+    createSchema: false,
+    migrate: true,
+    supervise: options.supervise,
+    schedule: false,
+    max: 3,
+  });
+  // pg-boss reports background errors as events. Without a listener an
+  // 'error' event would crash the process. Log the code only.
+  boss.on('error', (error: Error & { code?: string }) => {
+    options.logger.error('queue error', { error: error.name, code: error.code ?? null });
+  });
+  await boss.start();
+  if (!(await boss.getQueue(INGEST_QUEUE))) {
+    await boss.createQueue(INGEST_QUEUE, INGEST_QUEUE_OPTIONS);
+  }
+
+  return {
+    async sendIngest(tx, job) {
+      const data = ingestJobSchema.parse(job);
+      const id = await boss.send(INGEST_QUEUE, data, {
+        db: {
+          executeSql: async (text, values) => {
+            const result = await tx.query(text, values);
+            return { rows: result.rows };
+          },
+        },
+      });
+      if (!id) {
+        throw new Error('queue: send returned no job id');
+      }
+      return id;
+    },
+    async workIngest(concurrency, handler) {
+      await boss.work<unknown>(
+        INGEST_QUEUE,
+        {
+          batchSize: 1,
+          localConcurrency: concurrency,
+          ...(options.pollingIntervalSeconds !== undefined
+            ? { pollingIntervalSeconds: options.pollingIntervalSeconds }
+            : {}),
+        },
+        async ([job]) => {
+          if (!job) {
+            return;
+          }
+          await handler(ingestJobSchema.parse(job.data));
+        },
+      );
+    },
+    async stop() {
+      await boss.stop({ graceful: true, timeout: 10_000 });
+    },
+  };
+}

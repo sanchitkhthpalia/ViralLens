@@ -37,10 +37,12 @@ describe('row-level security', () => {
     }
   });
 
-  it('gives docchat_app no TRUNCATE, REFERENCES or TRIGGER on any table', async () => {
+  // public holds all user data. docchat_app owns the pgboss queue tables
+  // (IDs only), so it has every privilege there, by design.
+  it('gives docchat_app no TRUNCATE, REFERENCES or TRIGGER on any public table', async () => {
     const { rows } = await owner.query<{ table_name: string; privilege_type: string }>(`
       SELECT table_name, privilege_type FROM information_schema.table_privileges
-      WHERE grantee = 'docchat_app'
+      WHERE grantee = 'docchat_app' AND table_schema = 'public'
         AND privilege_type IN ('TRUNCATE', 'REFERENCES', 'TRIGGER')`);
     expect(rows).toEqual([]);
   });
@@ -52,10 +54,12 @@ describe('row-level security', () => {
     expect(rows[0]?.allowed).toBe(false);
   });
 
-  it('does not let docchat_app create objects in public', async () => {
-    const { rows } = await owner.query<{ allowed: boolean }>(
-      "SELECT has_schema_privilege('docchat_app', 'public', 'CREATE') AS allowed",
-    );
-    expect(rows[0]?.allowed).toBe(false);
+  it('lets docchat_app create objects only in the pgboss schema', async () => {
+    const { rows } = await owner.query<{ nspname: string; allowed: boolean }>(`
+      SELECT nspname, has_schema_privilege('docchat_app', oid, 'CREATE') AS allowed
+      FROM pg_namespace
+      WHERE nspname !~ '^pg_' AND nspname <> 'information_schema'
+      ORDER BY nspname`);
+    expect(rows.filter((row) => row.allowed).map((row) => row.nspname)).toEqual(['pgboss']);
   });
 });

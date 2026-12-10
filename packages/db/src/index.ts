@@ -21,3 +21,4 @@ export {
 export * as documents from './repositories/documents';
 export * as sessions from './repositories/sessions';
 export * as users from './repositories/users';
+export { startQueue, type Queue, type QueueOptions } from './queue';
