@@ -235,7 +235,7 @@ describe('documents repository', () => {
     expect(listA[0]).toMatchObject({
       id: docId,
       title: 'Lease',
-      currentVersion: { versionNumber: 1, status: 'queued' },
+      versions: [{ versionNumber: 1, isCurrent: true, status: 'queued', sizeBytes: 10 }],
     });
     expect(await db.withUser(b.id, (tx) => listDocuments(tx))).toEqual([]);
     expect(await db.withUser(b.id, (tx) => getDocument(tx, docId))).toBeNull();

@@ -9,8 +9,13 @@ export interface QueueOptions {
   /** Run pg-boss maintenance (deleting old jobs). The worker does; the api doesn't. */
   supervise: boolean;
   logger: Logger;
-  /** Seconds between polls when LISTEN/NOTIFY is unavailable. Tests lower it. */
+  /** Seconds between polls for new jobs (pg-boss default 2). Tests lower it. */
   pollingIntervalSeconds?: number;
+  /**
+   * Tests only: a queue of their own, so a worker in one test file doesn't
+   * wait behind jobs that other files enqueued. Defaults to INGEST_QUEUE.
+   */
+  queueName?: string;
 }
 
 export interface Queue {
@@ -21,6 +26,8 @@ export interface Queue {
   sendIngest(tx: UserTx, job: IngestJob): Promise<string>;
   /** Runs handler for ingestion jobs, at most `concurrency` at a time in this process. */
   workIngest(concurrency: number, handler: (job: IngestJob) => Promise<void>): Promise<void>;
+  /** Stops this process taking ingestion jobs and waits for running ones. */
+  stopWorking(): Promise<void>;
   stop(): Promise<void>;
 }
 
@@ -53,14 +60,17 @@ export async function startQueue(options: QueueOptions): Promise<Queue> {
     options.logger.error('queue error', { error: error.name, code: error.code ?? null });
   });
   await boss.start();
-  if (!(await boss.getQueue(INGEST_QUEUE))) {
-    await boss.createQueue(INGEST_QUEUE, INGEST_QUEUE_OPTIONS);
+  const queueName = options.queueName ?? INGEST_QUEUE;
+  if (!(await boss.getQueue(queueName))) {
+    await boss.createQueue(queueName, INGEST_QUEUE_OPTIONS);
   }
 
   return {
     async sendIngest(tx, job) {
       const data = ingestJobSchema.parse(job);
-      const id = await boss.send(INGEST_QUEUE, data, {
+      // The ingestion_jobs row and the pg-boss job share one id.
+      const id = await boss.send(queueName, data, {
+        id: data.ingestionJobId,
         db: {
           executeSql: async (text, values) => {
             const result = await tx.query(text, values);
@@ -75,7 +85,7 @@ export async function startQueue(options: QueueOptions): Promise<Queue> {
     },
     async workIngest(concurrency, handler) {
       await boss.work<unknown>(
-        INGEST_QUEUE,
+        queueName,
         {
           batchSize: 1,
           localConcurrency: concurrency,
@@ -90,6 +100,9 @@ export async function startQueue(options: QueueOptions): Promise<Queue> {
           await handler(ingestJobSchema.parse(job.data));
         },
       );
+    },
+    async stopWorking() {
+      await boss.offWork(queueName, { wait: true });
     },
     async stop() {
       await boss.stop({ graceful: true, timeout: 10_000 });

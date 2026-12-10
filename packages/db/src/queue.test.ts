@@ -8,6 +8,7 @@ import { startQueue, type Queue } from './queue';
 
 const db = createDb(testAppUrl, { applicationName: 'docchat-test', max: 3 });
 let queue: Queue;
+const QUEUE = 'ingest-test-db';
 
 beforeAll(async () => {
   queue = await startQueue({
@@ -16,6 +17,7 @@ beforeAll(async () => {
     supervise: false,
     logger: silentLogger,
     pollingIntervalSeconds: 0.5,
+    queueName: QUEUE,
   });
 });
 
@@ -33,9 +35,9 @@ const newJob = (): IngestJob => ({
 
 async function jobsFor(versionId: string) {
   return db.withUser(randomUUID(), async (tx) => {
-    const { rows } = await tx.query<{ data: Record<string, unknown>; state: string }>(
-      "SELECT data, state FROM pgboss.job WHERE name = 'ingest' AND data->>'versionId' = $1",
-      [versionId],
+    const { rows } = await tx.query<{ id: string; data: Record<string, unknown>; state: string }>(
+      "SELECT id, data, state FROM pgboss.job WHERE name = $2 AND data->>'versionId' = $1",
+      [versionId, QUEUE],
     );
     return rows;
   });
@@ -47,6 +49,7 @@ describe('queue', () => {
     await db.withUser(job.userId, (tx) => queue.sendIngest(tx, job));
     const rows = await jobsFor(job.versionId);
     expect(rows).toHaveLength(1);
+    expect(rows[0]?.id).toBe(job.ingestionJobId);
     expect(Object.keys(rows[0]?.data ?? {}).sort()).toEqual(
       ['documentId', 'ingestionJobId', 'userId', 'versionId'].sort(),
     );

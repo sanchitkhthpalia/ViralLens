@@ -19,6 +19,8 @@ export {
   type MigrateResult,
 } from './migrations';
 export * as documents from './repositories/documents';
+export * as ingestion from './repositories/ingestion';
 export * as sessions from './repositories/sessions';
 export * as users from './repositories/users';
 export { startQueue, type Queue, type QueueOptions } from './queue';
+export { postgresStorage, type Storage } from './storage';
