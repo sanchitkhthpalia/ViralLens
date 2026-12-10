@@ -36,7 +36,16 @@ A multi-user web app where anyone can sign up, upload their own documents (PDF, 
 ### Models and providers
 - **Embeddings:** local and in-process, transformers.js with a small quantized open model (bge-small / e5-small class). Weights are downloaded at Docker build time, never at runtime. Document text never leaves the server for embedding.
 - **Reranker:** a local quantized cross-encoder via transformers.js, behind the `Reranker` interface, with an env flag to turn it off.
-- **Generation:** Groq free tier through its OpenAI-compatible API, model set in env, behind an `LLM` interface. Optional local Ollama provider for fully offline dev. Only the question and the retrieved chunks are sent to Groq. Nothing else leaves the server.
+- **Generation:** Groq free tier through its OpenAI-compatible API, model set in env, behind an `LLM` interface. Optional local Ollama provider for fully offline dev.
+- **What goes to Groq.** Exactly this, nothing else:
+  1. the user's question,
+  2. the retrieved chunks,
+  3. up to 3 recent conversation turns, only when the question needs rewriting,
+  4. a capped excerpt per document, for its summary.
+
+  The README has a "What leaves the server" section with the same list. Before sending anything new to the LLM, update this list and the README first.
+- **Question rewriting:** only when the question refers back to earlier turns (pronouns, "that clause", "the second one"). It uses at most the last 3 turns. A question that stands on its own skips the rewrite call to save free quota.
+- **Summaries:** behind `SUMMARIES_ENABLED`, so the feature can be turned off entirely. The input is the document's headings plus the opening of each section, capped at about 3,000 tokens in total, wrapped in `<document>` blocks as untrusted data.
 - **Scanned pages:** local OCR with tesseract.js, no vision LLM. Table quality on scans will be weaker. That's a known limitation and gets written down.
 - **Not allowed:** the Gemini free tier for any document content, because Google uses free-tier data to improve its products. The README mentions this as a provider decision.
 
