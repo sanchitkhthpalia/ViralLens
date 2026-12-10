@@ -13,6 +13,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@docchat/db": "*",
     "@docchat/shared": "*"
   }
 }
