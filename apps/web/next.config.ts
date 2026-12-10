@@ -5,6 +5,12 @@ import type { NextConfig } from 'next';
 // is build time: the Docker image and Vercel must set it before building.
 const apiUrl = process.env.API_URL ?? 'http://localhost:4000';
 const repoRoot = path.resolve(import.meta.dirname, '../..');
+// The self-hosted Next server buffers proxied request bodies and cuts them
+// off at 10 MB by default, which a multipart upload of a file just under the
+// api's limit already exceeds. Allow the api's file limit plus 1 MB of
+// multipart overhead, so the api is the one that rejects large files, with a
+// message the UI can show. Also read at build time.
+const maxFileSizeMb = Number(process.env.MAX_FILE_SIZE_MB ?? '10');
 
 const nextConfig: NextConfig = {
   output: 'standalone',
@@ -12,6 +18,9 @@ const nextConfig: NextConfig = {
   turbopack: { root: repoRoot },
   transpilePackages: ['@docchat/shared'],
   poweredByHeader: false,
+  experimental: {
+    proxyClientMaxBodySize: `${maxFileSizeMb + 1}mb`,
+  },
   // The browser only talks to the web origin. /api/* is proxied to the api
   // service, so the session cookie stays first-party and no CORS is needed.
   rewrites: () => Promise.resolve([{ source: '/api/:path*', destination: `${apiUrl}/:path*` }]),

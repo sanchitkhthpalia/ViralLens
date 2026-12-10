@@ -16,6 +16,9 @@ RUN npm ci --workspace @docchat/web --include-workspace-root
 # Next.js reads its rewrites at build time, so the api origin is a build arg.
 ARG API_URL=http://api:4000
 ENV API_URL=$API_URL
+# Read by next.config at build time for the proxy body limit.
+ARG MAX_FILE_SIZE_MB=10
+ENV MAX_FILE_SIZE_MB=$MAX_FILE_SIZE_MB
 COPY tsconfig.base.json ./
 COPY packages/shared packages/shared
 COPY apps/web apps/web

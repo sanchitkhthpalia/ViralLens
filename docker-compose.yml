@@ -119,6 +119,7 @@ services:
       dockerfile: apps/web/Dockerfile
       args:
         API_URL: http://api:4000
+        MAX_FILE_SIZE_MB: ${MAX_FILE_SIZE_MB:-10}
     ports:
       - '${WEB_PORT:-3000}:3000'
     depends_on:
