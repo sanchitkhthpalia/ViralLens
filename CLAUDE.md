@@ -99,7 +99,12 @@ A multi-user web app where anyone can sign up, upload their own documents (PDF, 
 - Secrets live only in `.env` (gitignored). Keep `.env.example` up to date with placeholder values. Never print or commit keys.
 
 ## How to work in this repo
-- For anything touching more than one file: propose a plan first and wait for my approval.
+- Work autonomously. Don't wait for approval on plans. Make reasonable decisions, follow CLAUDE.md,
+  commit when typecheck and tests pass, and keep going to the end of the phase. Only stop and ask me
+  when: (a) a decision would break a rule in CLAUDE.md or change what data leaves the server,
+  (b) you'd need a paid service or a credit card, or (c) you're blocked. At the end of each phase,
+  give a short summary: what was built, what differed from the plan, decisions you made on your own,
+  and anything I should check.
 - Make small commits yourself with Conventional Commit messages (`feat:`, `fix:`, `test:`, `docs:`, `chore:`), one concern per commit, and only once typecheck and tests pass.
 - After every change run `npm run typecheck && npm test` (from Phase 0 on, once the scripts exist). Never say a task is done while either fails. Tests run against the dedicated test database from docker compose.
 - Every new endpoint or query touching user data needs an isolation test: user B must get 404/empty for user A's resources.
