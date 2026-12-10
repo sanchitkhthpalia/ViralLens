@@ -106,7 +106,7 @@ A multi-user web app where anyone can sign up, upload their own documents (PDF, 
 - Don't add a dependency without saying why and what the alternative was. It must be free and need no credit card.
 - If you're unsure how an external API or library works, read its docs or source. Don't guess signatures.
 - Prefer boring, explicit code over clever abstractions. No `any`.
-- Write code, comments, commit messages and docs the way a careful engineer on the team would. Plain words, short comments only where the code isn't obvious, no filler, no emoji, no boilerplate headers.
+- Write code comments, commit messages and docs in plain, concise prose. No em dashes, no filler, no marketing language.
 - When I correct a mistake you made, add a short entry to `docs/AI_NOTES.md`: what you did, how it was caught, the fix.
 
 ## Commands
