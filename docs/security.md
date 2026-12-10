@@ -124,11 +124,75 @@ revoked_at)` and nothing else: no password hashes, no documents, no writes. Even
 After the lookup, the app reads the password hash with `withUser(id)` under normal RLS. Signup
 inserts the user with `withUser(newId)`. No definer function writes anything.
 
+## Authentication and sessions
+
+The code is in `apps/api/src/auth/`.
+
+**Passwords.** argon2id via the `argon2` package with OWASP's minimum parameters (19 MiB, 2 passes,
+1 lane), about 20 ms per hash. Hashing and verifying run outside any transaction. A hash stored with
+weaker parameters is replaced at the next successful login.
+
+**Login doesn't reveal whether an email exists.**
+
+1. `auth.user_id_by_email` resolves the id.
+2. If there is none, the api still runs an argon2 verify against a dummy hash computed at startup
+   with the same parameters, so an unknown email takes as long as a wrong password.
+3. Otherwise it reads the hash with `withUser(id)` and verifies it.
+
+Both failures return the same 401 and message.
+
+**Signup doesn't reveal it either.** Signup always hashes the password, then inserts in
+`withUser(newId)`. A taken email raises a unique violation, which is caught. Both outcomes return
+the same 202 and message. Signup doesn't log the user in, because a session cookie on success would
+itself show that the email was free. The web app calls login next.
+
+**Sessions.**
+
+- The token is 32 random bytes (base64url). The cookie is `httpOnly`, `SameSite=Lax`, `Path=/`,
+  with `Max-Age` of `SESSION_TTL_DAYS`. In production it is also `Secure` and named
+  `__Host-session`, which stops a sibling subdomain from setting it.
+- The database stores only the token's SHA-256.
+- `requireAuth` resolves the cookie through `auth.session_user_id`, which skips expired and revoked
+  sessions. The user id comes from the session alone, never from the body, query or headers.
+- Logout revokes the session row and clears the cookie.
+
+**CSRF.** The browser only talks to the web origin, and Next.js forwards `/api/*` with the
+browser's own `Origin` and `Sec-Fetch-Site` headers, which we checked against a running Next
+server. For POST, PUT, PATCH and DELETE (logout included, so another site can't log a user out):
+
+- if `Sec-Fetch-Site` is present, it must be `same-origin`. Browsers set it, and pages can't
+  forge it.
+- otherwise `Origin` must equal `WEB_ORIGIN`.
+- a request with neither is rejected with 403.
+
+`SameSite=Lax` and JSON-only bodies are a second layer. No CSRF token is needed.
+
+**Rate limits.** Fixed-window counters live in Postgres (`auth_rate_limits`), so no Redis is
+needed and they hold across processes. One atomic upsert counts each attempt. Keys are
+`HMAC-SHA256(SESSION_SECRET, scope:value)`, so raw IPs and emails are never stored. Limits, all in
+env:
+
+- login per IP and per email, in a shared window,
+- signup per IP,
+- signups overall per hour, as a backstop that doesn't depend on client IPs.
+
+Over a limit, the api returns 429 with `Retry-After` and a message the UI shows as-is.
+
+**Client IPs.** Express reads the client IP from `X-Forwarded-For`, counting `TRUST_PROXY_HOPS`
+entries from the right. That only holds if every proxy in front appends the address it saw. The
+self-hosted Next.js rewrite (compose) neither appends nor strips the header. If the client sends
+none, every request appears to come from the Next server. If the client sends one, it is passed
+through unchanged. So in compose, per-IP limits can be spoofed, and the per-email and global limits
+are what hold. Vercel sets `X-Forwarded-For` at its edge. The right `TRUST_PROXY_HOPS` for Vercel
+to Render has to be checked against the deployed app (Phase 13).
+
 ## Tables without RLS
 
 - `schema_migrations`: migration bookkeeping. `docchat_app` has no access to it.
 - `llm_daily_usage`: the global daily LLM call counter. It holds a date and a number, no user
   data.
+- `auth_rate_limits`: login and signup attempt counters, keyed by HMACs of IPs and emails. Rows
+  are purged after a day.
 
 A test fails if any other table in `public` lacks RLS, FORCE or a policy, or is missing from the
 isolation tests.
@@ -147,16 +211,24 @@ once.
   already knowing a 122-bit random id, so it is not a practical way to discover data.
 - Database backups (Neon) and data already sent to the LLM provider (Groq) are outside what
   deletion can cover. See the README.
+- There is no email verification, because sending email needs a provider. Someone can sign up
+  with an address they don't own. They can't take over an existing account, and signup gives no
+  hint that an address is registered.
+- Wherever client IPs can be spoofed (see Client IPs above), one client can try one password
+  against many accounts without hitting the per-IP limit. The per-email limit still caps attempts
+  on each account.
 
 ## What the tests prove
 
-| Test file                | What it shows                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `isolation.test.ts`      | For every user-owned table, user B's `SELECT`, `UPDATE` and `DELETE` with no `WHERE` clause touch none of A's rows. B can't delete A's row by id, reassign rows to A, insert rows claiming A's id, or point rows at A's parents. With no context the app role sees nothing. `row_security = off`, policy changes, `TRUNCATE`, `SET ROLE`, `ALTER ROLE ... BYPASSRLS` and `CREATE` are denied. A coverage check covers every table. |
-| `rls.test.ts`            | ENABLE, FORCE and a policy on every user table. No TRUNCATE, REFERENCES or TRIGGER grants, no CREATE on `public`.                                                                                                                                                                                                                                                                                                                  |
-| `auth-functions.test.ts` | Function definitions (uuid return, SECURITY DEFINER, empty search_path, owner, no PUBLIC execute). Expired, revoked and unknown sessions return NULL. `docchat_auth` is denied password hashes, other tables and all writes.                                                                                                                                                                                                       |
-| `db.test.ts`             | `withUser` scoping, commit, rollback, the closed `tx`, both timeouts, and `assertSafeRole` passing for `docchat_app` and failing for the owner.                                                                                                                                                                                                                                                                                    |
-| `schema.test.ts`         | `security_invoker` on `current_chunks`, the HNSW and GIN indexes, one current version per document, composite keys on every child table.                                                                                                                                                                                                                                                                                           |
+| Test file                              | What it shows                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `isolation.test.ts`                    | For every user-owned table, user B's `SELECT`, `UPDATE` and `DELETE` with no `WHERE` clause touch none of A's rows. B can't delete A's row by id, reassign rows to A, insert rows claiming A's id, or point rows at A's parents. With no context the app role sees nothing. `row_security = off`, policy changes, `TRUNCATE`, `SET ROLE`, `ALTER ROLE ... BYPASSRLS` and `CREATE` are denied. A coverage check covers every table. |
+| `rls.test.ts`                          | ENABLE, FORCE and a policy on every user table. No TRUNCATE, REFERENCES or TRIGGER grants, no CREATE on `public`.                                                                                                                                                                                                                                                                                                                  |
+| `auth-functions.test.ts`               | Function definitions (uuid return, SECURITY DEFINER, empty search_path, owner, no PUBLIC execute). Expired, revoked and unknown sessions return NULL. `docchat_auth` is denied password hashes, other tables and all writes.                                                                                                                                                                                                       |
+| `db.test.ts`                           | `withUser` scoping, commit, rollback, the closed `tx`, both timeouts, and `assertSafeRole` passing for `docchat_app` and failing for the owner.                                                                                                                                                                                                                                                                                    |
+| `apps/api/src/auth/auth.test.ts`       | Signup, taken-email signup with an identical response, login, wrong password, unknown email (dummy verify, same response), rehash, cookie flags, only the token hash stored, expired and revoked sessions, protected routes without a session, B's session resolving only to B, B unable to revoke A's session, CSRF rejections.                                                                                                   |
+| `apps/api/src/auth/rate-limit.test.ts` | Per-email, per-IP and global signup limits with `Retry-After`, the trusted-hop IP rule, and no raw emails or IPs in the counter table.                                                                                                                                                                                                                                                                                             |
+| `schema.test.ts`                       | `security_invoker` on `current_chunks`, the HNSW and GIN indexes, one current version per document, composite keys on every child table.                                                                                                                                                                                                                                                                                           |
 
 The tests were checked against deliberate breakage: removing RLS from `chunks` fails 7 of them,
 and dropping `security_invoker` from `current_chunks` fails 2.
