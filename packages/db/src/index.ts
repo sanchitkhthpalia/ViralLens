@@ -6,6 +6,8 @@ export {
   type AuthLookups,
   type Db,
   type DbOptions,
+  type RateLimitHit,
+  type RateLimitStore,
   type UserTx,
   type WithUserOptions,
 } from './db';

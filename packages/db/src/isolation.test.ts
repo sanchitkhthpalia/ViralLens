@@ -85,7 +85,7 @@ const TABLES: TableSpec[] = [
   },
 ];
 
-const NON_USER_TABLES = ['schema_migrations', 'llm_daily_usage'];
+const NON_USER_TABLES = ['schema_migrations', 'llm_daily_usage', 'auth_rate_limits'];
 
 const randomEmbedding = () =>
   `[${Array.from({ length: 384 }, () => Math.random().toFixed(5)).join(',')}]`;

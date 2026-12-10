@@ -4,8 +4,18 @@ import { testAppUrl, testOwnerUrl } from '../test/env';
 import { createTestUser, newTokenHash, sleep } from '../test/helpers';
 import { createDb, UnsafeRoleError } from './db';
 import { getDocument, listDocuments } from './repositories/documents';
-import { insertSession, revokeAllSessions, revokeSession } from './repositories/sessions';
-import { getCurrentUser, getPasswordHash, insertUser } from './repositories/users';
+import {
+  deleteEndedSessions,
+  insertSession,
+  revokeAllSessions,
+  revokeSession,
+} from './repositories/sessions';
+import {
+  getCurrentUser,
+  getPasswordHash,
+  insertUser,
+  updatePasswordHash,
+} from './repositories/users';
 
 const db = createDb(testAppUrl, { applicationName: 'docchat-test', max: 3 });
 
@@ -147,7 +157,34 @@ describe('users repository', () => {
   });
 });
 
+describe('users repository: rehash', () => {
+  it('replaces the scoped user’s password hash', async () => {
+    const user = await createTestUser(db);
+    await db.withUser(user.id, (tx) => updatePasswordHash(tx, 'new-hash'));
+    expect(await db.withUser(user.id, (tx) => getPasswordHash(tx))).toBe('new-hash');
+  });
+});
+
 describe('sessions repository', () => {
+  it('deletes sessions that ended over a day ago, and keeps live ones', async () => {
+    const user = await createTestUser(db);
+    const live = newTokenHash();
+    await db.withUser(user.id, async (tx) => {
+      await insertSession(tx, { tokenHash: live, expiresAt: new Date(Date.now() + 60_000) });
+      await insertSession(tx, {
+        tokenHash: newTokenHash(),
+        expiresAt: new Date(Date.now() - 2 * 86_400_000),
+      });
+      await tx.query(
+        `INSERT INTO sessions (user_id, token_hash, expires_at, revoked_at)
+         VALUES ($1, $2, now() + interval '1 day', now() - interval '2 days')`,
+        [tx.userId, newTokenHash()],
+      );
+    });
+    expect(await db.withUser(user.id, (tx) => deleteEndedSessions(tx))).toBe(2);
+    expect(await db.auth.sessionUserId(live)).toBe(user.id);
+  });
+
   it('revokes one session or all of them', async () => {
     const user = await createTestUser(db);
     const [first, second, third] = [newTokenHash(), newTokenHash(), newTokenHash()];

@@ -9,7 +9,7 @@ afterAll(async () => {
 });
 
 // Tables without user data. Everything else in public must be isolated.
-const NON_USER_TABLES = ['schema_migrations', 'llm_daily_usage'];
+const NON_USER_TABLES = ['schema_migrations', 'llm_daily_usage', 'auth_rate_limits'];
 
 describe('row-level security', () => {
   it('is enabled and forced, with a docchat_app policy, on every user-owned table', async () => {

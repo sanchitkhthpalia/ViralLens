@@ -30,3 +30,12 @@ export async function revokeAllSessions(tx: UserTx): Promise<number> {
   );
   return rowCount ?? 0;
 }
+
+/** Housekeeping at login: drops this user's sessions that ended over a day ago. */
+export async function deleteEndedSessions(tx: UserTx): Promise<number> {
+  const { rowCount } = await tx.query(
+    `DELETE FROM sessions
+     WHERE expires_at < now() - interval '1 day' OR revoked_at < now() - interval '1 day'`,
+  );
+  return rowCount ?? 0;
+}

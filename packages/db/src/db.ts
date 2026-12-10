@@ -42,6 +42,23 @@ export interface AuthLookups {
   sessionUserId(tokenHash: Buffer): Promise<string | null>;
 }
 
+export interface RateLimitHit {
+  /** Hits in the current window, this one included. */
+  hits: number;
+  resetAt: Date;
+}
+
+/**
+ * Attempt counters for login and signup (auth_rate_limits). Not user data:
+ * keys are HMACs of an IP or email, so these queries run outside withUser.
+ */
+export interface RateLimitStore {
+  /** Counts one hit against key in a fixed window of windowSeconds. */
+  hit(key: Buffer, windowSeconds: number): Promise<RateLimitHit>;
+  /** Deletes counters whose window started more than olderThanSeconds ago. */
+  purge(olderThanSeconds: number): Promise<number>;
+}
+
 export interface Db {
   withUser<T>(
     userId: string,
@@ -49,6 +66,7 @@ export interface Db {
     options?: WithUserOptions,
   ): Promise<T>;
   readonly auth: AuthLookups;
+  readonly rateLimits: RateLimitStore;
   /** Throws unless the connected role is unable to bypass RLS. */
   assertSafeRole(): Promise<void>;
   close(): Promise<void>;
@@ -65,8 +83,8 @@ export interface DbOptions {
 
 /**
  * Connects as the app role. The pool itself is never exposed: user data is
- * reachable only through withUser, and the two auth lookups are the only
- * queries outside it.
+ * reachable only through withUser. The only queries outside it are the two
+ * auth lookups and the rate-limit counters, which hold no user data.
  */
 export function createDb(appDatabaseUrl: string, options: DbOptions): Db {
   const pool = createPool(appDatabaseUrl, options);
@@ -146,6 +164,39 @@ export function createDb(appDatabaseUrl: string, options: DbOptions): Db {
     },
   };
 
+  const rateLimits: RateLimitStore = {
+    async hit(key, windowSeconds) {
+      if (key.length !== 32) {
+        throw new RangeError('rateLimits.hit: key must be 32 bytes');
+      }
+      // One atomic upsert. In the SET clause r.* is the existing row, so an
+      // expired window restarts at 1 and a live one counts up.
+      const { rows } = await pool.query<{ hits: number; reset_at: Date }>(
+        `INSERT INTO auth_rate_limits AS r (key, window_start, hits)
+         VALUES ($1, now(), 1)
+         ON CONFLICT (key) DO UPDATE SET
+           hits = CASE WHEN r.window_start <= now() - make_interval(secs => $2)
+                       THEN 1 ELSE r.hits + 1 END,
+           window_start = CASE WHEN r.window_start <= now() - make_interval(secs => $2)
+                               THEN now() ELSE r.window_start END
+         RETURNING hits, window_start + make_interval(secs => $2) AS reset_at`,
+        [key, windowSeconds],
+      );
+      const row = rows[0];
+      if (!row) {
+        throw new Error('rateLimits.hit: no row returned');
+      }
+      return { hits: row.hits, resetAt: row.reset_at };
+    },
+    async purge(olderThanSeconds) {
+      const { rowCount } = await pool.query(
+        'DELETE FROM auth_rate_limits WHERE window_start < now() - make_interval(secs => $1)',
+        [olderThanSeconds],
+      );
+      return rowCount ?? 0;
+    },
+  };
+
   async function assertSafeRole(): Promise<void> {
     // Role attributes are not inherited, but a member can SET ROLE to a more
     // privileged role, so membership counts too. A superuser is a member of
@@ -178,6 +229,7 @@ export function createDb(appDatabaseUrl: string, options: DbOptions): Db {
   return {
     withUser,
     auth,
+    rateLimits,
     assertSafeRole,
     close: () => pool.end(),
   };

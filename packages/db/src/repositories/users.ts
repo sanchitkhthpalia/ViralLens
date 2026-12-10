@@ -51,3 +51,8 @@ export async function getPasswordHash(tx: UserTx): Promise<string | null> {
   );
   return rows[0]?.password_hash ?? null;
 }
+
+/** After login, when the stored hash uses older argon2 parameters. */
+export async function updatePasswordHash(tx: UserTx, passwordHash: string): Promise<void> {
+  await tx.query('UPDATE users SET password_hash = $2 WHERE id = $1', [tx.userId, passwordHash]);
+}
