@@ -76,6 +76,9 @@ Implement email + password auth in apps/api:
   can be revoked. The cookie is first-party because the web app proxies /api through Next.js rewrites.
 - Endpoints: POST /auth/signup, /auth/login, /auth/logout, GET /auth/me, DELETE /auth/account.
 - Login and session lookup use the SECURITY DEFINER functions from phase 1.
+- When auth.user_id_by_email returns null, login still runs argon2 verify against a dummy hash, so
+  response time doesn't reveal whether an email exists. Signup returns the same generic response
+  when the email is already taken.
 - zod validation, generic error messages (don't reveal whether an email exists), rate limiting on
   login/signup. Keep rate-limit state in Postgres, not a separate paid service.
 - requireAuth middleware that puts userId on the request; every data route uses it plus withUser.
