@@ -1,4 +1,4 @@
-import { createDb } from '@docchat/db';
+import { createDb, postgresStorage, startQueue } from '@docchat/db';
 import { createLogger, loadServerConfig } from '@docchat/shared';
 import { createApp } from './app';
 import { createPasswordHasher } from './auth/passwords';
@@ -22,11 +22,20 @@ try {
 const passwords = createPasswordHasher();
 await passwords.warmUp();
 
-const app = createApp({ logger, db, config, passwords });
+// One pg-boss instance per process. Its maintenance (deleting finished
+// jobs) runs where the worker runs.
+const queue = await startQueue({
+  connectionString: config.APP_DATABASE_URL,
+  applicationName: 'docchat-api-queue',
+  supervise: config.RUN_WORKER_IN_API,
+  logger,
+});
+
+const app = createApp({ logger, db, config, passwords, queue, storage: postgresStorage });
 const server = app.listen(config.PORT, () => {
   logger.info('api listening', { port: config.PORT, workerInProcess: config.RUN_WORKER_IN_API });
 });
-const worker = await maybeStartWorker(config, logger);
+const worker = await maybeStartWorker(config, logger, { db, queue });
 
 let stopping = false;
 async function shutdown(signal: string): Promise<void> {
@@ -37,7 +46,10 @@ async function shutdown(signal: string): Promise<void> {
   logger.info('shutting down', { signal });
   await worker?.stop();
   server.close(() => {
-    void db.close().finally(() => process.exit(0));
+    void queue
+      .stop()
+      .then(() => db.close())
+      .finally(() => process.exit(0));
   });
   // Don't wait forever on open keep-alive connections.
   setTimeout(() => process.exit(0), 10_000).unref();

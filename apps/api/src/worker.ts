@@ -1,3 +1,4 @@
+import type { Db, Queue } from '@docchat/db';
 import type { Logger, ServerConfig } from '@docchat/shared';
 import type { WorkerHandle, WorkerOptions } from '@docchat/worker';
 
@@ -11,11 +12,12 @@ type WorkerModule = { startWorker: (options: WorkerOptions) => Promise<WorkerHan
 export async function maybeStartWorker(
   config: ServerConfig,
   logger: Logger,
+  shared: { db: Db; queue: Queue },
   importWorker: () => Promise<WorkerModule> = () => import('@docchat/worker'),
 ): Promise<WorkerHandle | null> {
   if (!config.RUN_WORKER_IN_API) {
     return null;
   }
   const { startWorker } = await importWorker();
-  return startWorker({ config, logger });
+  return startWorker({ config, logger, ...shared });
 }

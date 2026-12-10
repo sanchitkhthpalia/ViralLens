@@ -1,4 +1,4 @@
-import type { Db } from '@docchat/db';
+import type { Db, Queue, Storage } from '@docchat/db';
 import type { Logger, ServerConfig } from '@docchat/shared';
 import express, { type ErrorRequestHandler } from 'express';
 import type { PasswordHasher } from './auth/passwords';
@@ -6,15 +6,19 @@ import { createRateLimiter } from './auth/rate-limit';
 import { authRouter } from './auth/routes';
 import { sameOriginOnly } from './auth/same-origin';
 import { createSessionCookie } from './auth/session-cookie';
+import { documentsRouter, usageRouter } from './documents/routes';
 
 export interface AppDeps {
   logger: Logger;
   db: Db;
   config: ServerConfig;
   passwords: PasswordHasher;
+  queue: Queue;
+  storage: Storage;
 }
 
-export function createApp({ logger, db, config, passwords }: AppDeps): express.Express {
+export function createApp(deps: AppDeps): express.Express {
+  const { logger, db, config, passwords, queue, storage } = deps;
   const app = express();
   app.disable('x-powered-by');
   // req.ip comes from X-Forwarded-For, this many proxies back.
@@ -32,6 +36,8 @@ export function createApp({ logger, db, config, passwords }: AppDeps): express.E
   const cookie = createSessionCookie(config);
   const limiter = createRateLimiter(db, config.SESSION_SECRET, logger);
   app.use('/auth', authRouter({ db, config, logger, passwords, limiter, cookie }));
+  app.use('/documents', documentsRouter({ db, config, logger, queue, storage, limiter, cookie }));
+  app.use('/usage', usageRouter({ db, config, cookie }));
 
   app.use((_req, res) => {
     res.status(404).json({ error: 'Not found' });
