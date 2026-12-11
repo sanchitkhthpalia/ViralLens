@@ -1,5 +1,15 @@
-import { ingestion, type Db, type Queue } from '@docchat/db';
+import {
+  chunks,
+  documents,
+  ingestion,
+  postgresStorage,
+  type Db,
+  type Queue,
+  type Storage,
+} from '@docchat/db';
 import type { IngestJob, Logger, ServerConfig } from '@docchat/shared';
+import { IngestError } from './ingest/errors';
+import { runPipeline } from './ingest/pipeline';
 
 /**
  * withUser timeout for ingestion writes: hundreds of chunks with embeddings
@@ -23,40 +33,121 @@ export interface WorkerOptions {
   queue: Queue;
 }
 
+// Write progress at most this often; the UI polls about once a second.
+const PROGRESS_INTERVAL_MS = 500;
+
+export interface IngestDeps {
+  db: Db;
+  logger: Logger;
+  config: ServerConfig;
+  storage?: Storage;
+  /** Defaults to runPipeline. Tests pass a failing one. */
+  pipeline?: typeof runPipeline;
+}
+
 /**
- * Handles one ingestion job. Phase 3 only moves the status from queued to
- * ready. Phase 4 parses, chunks and embeds between the two transactions,
- * outside any transaction.
+ * Handles one ingestion job: read the file in one transaction, parse and
+ * chunk outside any transaction, then replace the version's chunks and mark
+ * it ready in another. Safe to retry: chunks are replaced, not appended.
+ * Failures the user can act on (IngestError) are not retried.
  */
-export async function processIngestJob(db: Db, logger: Logger, job: IngestJob): Promise<void> {
+export async function processIngestJob(deps: IngestDeps, job: IngestJob): Promise<void> {
+  const { db, logger, config } = deps;
+  const storage = deps.storage ?? postgresStorage;
   const started = Date.now();
-  const running = await db.withUser(
+  const txOptions = { timeoutMs: INGESTION_TX_TIMEOUT_MS };
+
+  const input = await db.withUser(
     job.userId,
-    (tx) => ingestion.markRunning(tx, job.ingestionJobId, job.versionId),
-    { timeoutMs: INGESTION_TX_TIMEOUT_MS },
+    async (tx) => {
+      if (!(await ingestion.markRunning(tx, job.ingestionJobId, job.versionId))) {
+        return null;
+      }
+      const version = await documents.getVersion(tx, job.documentId, job.versionId);
+      const bytes = version ? await storage.get(tx, version.id) : null;
+      return version && bytes ? { mimeType: version.mimeType, bytes } : null;
+    },
+    txOptions,
   );
-  if (!running) {
-    // The document was deleted after the job was queued.
+  if (!input) {
+    // The document was deleted after the job was queued, or the payload
+    // doesn't match its owner.
     logger.info('ingest skipped', { jobId: job.ingestionJobId, reason: 'gone' });
     return;
   }
+
+  let lastProgress = 0;
   try {
+    const result = await (deps.pipeline ?? runPipeline)(input.bytes, input.mimeType, {
+      ocrEnabled: config.OCR_ENABLED,
+      ocrDpi: config.OCR_DPI,
+      maxPages: config.PDF_MAX_PAGES,
+      maxOcrPages: config.OCR_MAX_PAGES,
+      chunk: {
+        targetTokens: config.CHUNK_TARGET_TOKENS,
+        maxTokens: config.CHUNK_MAX_TOKENS,
+        overlapTokens: config.CHUNK_OVERLAP_TOKENS,
+      },
+      onProgress: async (progress) => {
+        const now = Date.now();
+        if (
+          now - lastProgress < PROGRESS_INTERVAL_MS &&
+          progress.pagesDone !== progress.pagesTotal
+        ) {
+          return;
+        }
+        lastProgress = now;
+        await db.withUser(job.userId, (tx) =>
+          ingestion.updateProgress(tx, job.ingestionJobId, progress),
+        );
+      },
+    });
+
     await db.withUser(
       job.userId,
-      (tx) => ingestion.markDone(tx, job.ingestionJobId, job.versionId),
-      { timeoutMs: INGESTION_TX_TIMEOUT_MS },
+      async (tx) => {
+        await ingestion.updateProgress(tx, job.ingestionJobId, {
+          stage: 'saving',
+          pagesDone: result.pageCount ?? 0,
+          pagesTotal: result.pageCount,
+        });
+        await chunks.replaceChunks(tx, {
+          documentId: job.documentId,
+          versionId: job.versionId,
+          chunks: result.chunks,
+        });
+        await ingestion.markDone(tx, job.ingestionJobId, job.versionId, result.pageCount);
+      },
+      txOptions,
     );
-    logger.info('ingest done', { jobId: job.ingestionJobId, ms: Date.now() - started });
+    logger.info('ingest done', {
+      jobId: job.ingestionJobId,
+      chunks: result.chunks.length,
+      pages: result.pageCount,
+      ocrPages: result.ocrPages.length,
+      ms: Date.now() - started,
+    });
   } catch (error) {
-    logger.error('ingest failed', {
+    const known = error instanceof IngestError;
+    logger.warn('ingest failed', {
       jobId: job.ingestionJobId,
       error: error instanceof Error ? error.name : 'UnknownError',
+      reason: known ? error.reason : null,
+      ms: Date.now() - started,
     });
-    // pg-boss retries the job; a retry sets the status back to processing.
     await db.withUser(job.userId, (tx) =>
-      ingestion.markFailed(tx, job.ingestionJobId, job.versionId, INGESTION_FAILED_MESSAGE),
+      ingestion.markFailed(
+        tx,
+        job.ingestionJobId,
+        job.versionId,
+        known ? error.userMessage : INGESTION_FAILED_MESSAGE,
+      ),
     );
-    throw error;
+    if (!known) {
+      // Possibly temporary (database, memory): pg-boss retries, and a retry
+      // sets the status back to processing.
+      throw error;
+    }
   }
 }
 
@@ -71,7 +162,9 @@ export async function startWorker({
   db,
   queue,
 }: WorkerOptions): Promise<WorkerHandle> {
-  await queue.workIngest(config.INGESTION_CONCURRENCY, (job) => processIngestJob(db, logger, job));
+  await queue.workIngest(config.INGESTION_CONCURRENCY, (job) =>
+    processIngestJob({ db, logger, config }, job),
+  );
   logger.info('worker started', { concurrency: config.INGESTION_CONCURRENCY });
   return {
     async stop() {
