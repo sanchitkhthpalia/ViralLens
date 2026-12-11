@@ -1,4 +1,4 @@
-import type { VersionStatus } from '@docchat/shared';
+import type { SummaryStatus, SuggestionReason, VersionStatus } from '@docchat/shared';
 import { isUuid, type UserTx } from '../db';
 
 export type { VersionStatus };
@@ -15,6 +15,19 @@ export interface Version {
   sizeBytes: number;
   pageCount: number | null;
   createdAt: Date;
+  summaryStatus: SummaryStatus;
+  summary: string | null;
+  topics: string[];
+  documentType: string | null;
+  suggestedQuestions: string[];
+  /** Some text reads like instructions to an AI system. */
+  mentionsAi: boolean;
+}
+
+export interface VersionSuggestion {
+  documentId: string;
+  title: string;
+  reasons: SuggestionReason[];
 }
 
 export interface DocumentRecord {
@@ -24,6 +37,8 @@ export interface DocumentRecord {
   updatedAt: Date;
   /** Newest first. */
   versions: Version[];
+  /** A document this one is probably a new version of. */
+  suggestion: VersionSuggestion | null;
 }
 
 interface DocumentRow {
@@ -31,7 +46,14 @@ interface DocumentRow {
   title: string;
   created_at: Date;
   updated_at: Date;
+  suggested_parent_id: string | null;
+  suggested_parent_title: string | null;
+  suggestion_reasons: SuggestionReason[];
 }
+
+const DOCUMENT_COLUMNS = `d.id, d.title, d.created_at, d.updated_at, d.suggested_parent_id,
+  p.title AS suggested_parent_title, d.suggestion_reasons`;
+const DOCUMENT_FROM = 'documents d LEFT JOIN documents p ON p.id = d.suggested_parent_id';
 
 interface VersionRow {
   id: string;
@@ -45,10 +67,17 @@ interface VersionRow {
   size_bytes: string;
   page_count: number | null;
   created_at: Date;
+  summary_status: SummaryStatus;
+  summary: string | null;
+  topics: string[];
+  document_type: string | null;
+  suggested_questions: string[];
+  mentions_ai: boolean;
 }
 
 const VERSION_COLUMNS = `id, document_id, version_number, is_current, status, error_message,
-  original_filename, mime_type, size_bytes, page_count, created_at`;
+  original_filename, mime_type, size_bytes, page_count, created_at, summary_status, summary,
+  topics, document_type, suggested_questions, mentions_ai`;
 
 const toVersion = (row: VersionRow): Version => ({
   id: row.id,
@@ -63,6 +92,12 @@ const toVersion = (row: VersionRow): Version => ({
   sizeBytes: Number(row.size_bytes),
   pageCount: row.page_count,
   createdAt: row.created_at,
+  summaryStatus: row.summary_status,
+  summary: row.summary,
+  topics: row.topics,
+  documentType: row.document_type,
+  suggestedQuestions: row.suggested_questions,
+  mentionsAi: row.mentions_ai,
 });
 
 async function withVersions(tx: UserTx, docs: DocumentRow[]): Promise<DocumentRecord[]> {
@@ -87,12 +122,20 @@ async function withVersions(tx: UserTx, docs: DocumentRow[]): Promise<DocumentRe
     createdAt: d.created_at,
     updatedAt: d.updated_at,
     versions: byDocument.get(d.id) ?? [],
+    suggestion:
+      d.suggested_parent_id && d.suggested_parent_title !== null
+        ? {
+            documentId: d.suggested_parent_id,
+            title: d.suggested_parent_title,
+            reasons: d.suggestion_reasons,
+          }
+        : null,
   }));
 }
 
 export async function listDocuments(tx: UserTx): Promise<DocumentRecord[]> {
   const { rows } = await tx.query<DocumentRow>(
-    'SELECT id, title, created_at, updated_at FROM documents ORDER BY updated_at DESC, id',
+    `SELECT ${DOCUMENT_COLUMNS} FROM ${DOCUMENT_FROM} ORDER BY d.updated_at DESC, d.id`,
   );
   return withVersions(tx, rows);
 }
@@ -103,7 +146,7 @@ export async function getDocument(tx: UserTx, documentId: string): Promise<Docum
     return null;
   }
   const { rows } = await tx.query<DocumentRow>(
-    'SELECT id, title, created_at, updated_at FROM documents WHERE id = $1',
+    `SELECT ${DOCUMENT_COLUMNS} FROM ${DOCUMENT_FROM} WHERE d.id = $1`,
     [documentId],
   );
   const [doc] = await withVersions(tx, rows);
@@ -122,6 +165,18 @@ export async function getVersion(
   const { rows } = await tx.query<VersionRow>(
     `SELECT ${VERSION_COLUMNS} FROM document_versions WHERE id = $1 AND document_id = $2`,
     [versionId, documentId],
+  );
+  return rows[0] ? toVersion(rows[0]) : null;
+}
+
+/** A version by id alone. The worker uses it: a version can move to another document. */
+export async function getVersionById(tx: UserTx, versionId: string): Promise<Version | null> {
+  if (!isUuid(versionId)) {
+    return null;
+  }
+  const { rows } = await tx.query<VersionRow>(
+    `SELECT ${VERSION_COLUMNS} FROM document_versions WHERE id = $1`,
+    [versionId],
   );
   return rows[0] ? toVersion(rows[0]) : null;
 }
@@ -163,7 +218,7 @@ export async function createDocument(
 }
 
 export interface UserUsage {
-  /** Bytes of every stored version, superseded ones included: their files are kept. */
+  /** Bytes of every stored file. Superseded versions count only while their file is kept. */
   usedBytes: number;
   documentCount: number;
 }
@@ -171,7 +226,7 @@ export interface UserUsage {
 export async function getUsage(tx: UserTx): Promise<UserUsage> {
   const { rows } = await tx.query<{ used_bytes: string; document_count: string }>(`
     SELECT
-      (SELECT coalesce(sum(size_bytes), 0) FROM document_versions) AS used_bytes,
+      (SELECT coalesce(sum(size_bytes), 0) FROM document_files) AS used_bytes,
       (SELECT count(*) FROM documents) AS document_count`);
   const row = rows[0];
   return {

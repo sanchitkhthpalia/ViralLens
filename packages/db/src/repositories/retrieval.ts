@@ -101,6 +101,7 @@ export interface RetrievedChunk {
   locator: Record<string, unknown>;
   boxMap: unknown[] | null;
   headingPath: string[];
+  tokenCount: number;
   /** Cosine similarity to the query embedding, -1 to 1. */
   similarity: number;
 }
@@ -131,11 +132,12 @@ export async function loadChunks(
     locator: Record<string, unknown>;
     box_map: unknown[] | null;
     heading_path: string[];
+    token_count: number;
     similarity: number;
   }>(
     `SELECT c.id, c.document_id, c.version_id, d.title, v.version_number,
             v.created_at AS uploaded_at, c.content, c.content_type, c.page_start, c.page_end,
-            c.locator, c.box_map, c.heading_path,
+            c.locator, c.box_map, c.heading_path, c.token_count,
             1 - (c.embedding <=> $2::vector) AS similarity
      FROM chunks c
      JOIN document_versions v ON v.id = c.version_id AND v.user_id = c.user_id
@@ -157,6 +159,7 @@ export async function loadChunks(
     locator: r.locator,
     boxMap: r.box_map,
     headingPath: r.heading_path,
+    tokenCount: r.token_count,
     similarity: Number(r.similarity),
   }));
 }
