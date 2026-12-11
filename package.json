@@ -18,6 +18,7 @@
     "lint": "eslint . && prettier --check .",
     "format": "prettier --write .",
     "db:migrate": "npm run migrate -w @docchat/db",
+    "models:download": "npm run download -w @docchat/models",
     "eval": "npm run eval -w @docchat/eval"
   },
   "devDependencies": {

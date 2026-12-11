@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "@docchat/db": "*",
+    "@docchat/models": "^0.0.0",
     "@docchat/shared": "*",
     "@docchat/worker": "*",
     "argon2": "^0.45.2",

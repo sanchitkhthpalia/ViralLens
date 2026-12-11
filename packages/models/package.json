@@ -1,0 +1,17 @@
+{
+  "name": "@docchat/models",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "download": "tsx scripts/download.ts"
+  },
+  "dependencies": {
+    "@docchat/shared": "^0.0.0",
+    "@huggingface/transformers": "^4.3.2"
+  }
+}

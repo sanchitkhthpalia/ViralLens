@@ -14,6 +14,7 @@
   },
   "dependencies": {
     "@docchat/db": "*",
+    "@docchat/models": "^0.0.0",
     "@docchat/shared": "*",
     "@napi-rs/canvas": "^1.2.1",
     "@tesseract.js-data/eng": "^1.0.0",
