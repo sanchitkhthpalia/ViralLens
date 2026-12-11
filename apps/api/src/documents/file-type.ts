@@ -1,4 +1,4 @@
-import type { FileKind } from '@docchat/shared';
+import { readZipDirectory, type FileKind } from '@docchat/shared';
 
 export type DetectResult =
   { ok: true; kind: FileKind } | { ok: false; reason: 'empty' | 'unsupported' | 'text_not_utf8' };
@@ -25,62 +25,11 @@ export function detectFileType(bytes: Buffer): DetectResult {
 }
 
 const ZIP_LOCAL_HEADER = Buffer.from([0x50, 0x4b, 0x03, 0x04]);
-const EOCD_SIGNATURE = 0x06054b50;
-const CENTRAL_SIGNATURE = 0x02014b50;
-const EOCD_MIN_SIZE = 22;
-const MAX_COMMENT = 0xffff;
 
-/**
- * A DOCX is a ZIP whose central directory lists [Content_Types].xml and
- * word/document.xml. Reads only the central directory, never decompresses,
- * and rejects anything malformed instead of guessing.
- */
+/** A DOCX is a ZIP whose directory lists [Content_Types].xml and word/document.xml. */
 function isDocx(bytes: Buffer): boolean {
-  const names = zipEntryNames(bytes);
-  return names !== null && names.has('[Content_Types].xml') && names.has('word/document.xml');
-}
-
-function zipEntryNames(bytes: Buffer): Set<string> | null {
-  // The end-of-central-directory record is at the end, after an optional comment.
-  const lowest = Math.max(0, bytes.length - EOCD_MIN_SIZE - MAX_COMMENT);
-  let eocd = -1;
-  for (let i = bytes.length - EOCD_MIN_SIZE; i >= lowest; i--) {
-    if (bytes.readUInt32LE(i) === EOCD_SIGNATURE) {
-      eocd = i;
-      break;
-    }
-  }
-  if (eocd < 0) {
-    return null;
-  }
-  const entryCount = bytes.readUInt16LE(eocd + 10);
-  const directorySize = bytes.readUInt32LE(eocd + 12);
-  const directoryOffset = bytes.readUInt32LE(eocd + 16);
-  // 0xFFFF / 0xFFFFFFFF mean ZIP64, which a DOCX under our size limit doesn't need.
-  if (entryCount === 0xffff || directoryOffset === 0xffffffff) {
-    return null;
-  }
-  if (directoryOffset + directorySize > eocd) {
-    return null;
-  }
-
-  const names = new Set<string>();
-  let pos = directoryOffset;
-  for (let i = 0; i < entryCount; i++) {
-    if (pos + 46 > eocd || bytes.readUInt32LE(pos) !== CENTRAL_SIGNATURE) {
-      return null;
-    }
-    const nameLength = bytes.readUInt16LE(pos + 28);
-    const extraLength = bytes.readUInt16LE(pos + 30);
-    const commentLength = bytes.readUInt16LE(pos + 32);
-    const nameStart = pos + 46;
-    if (nameStart + nameLength > eocd) {
-      return null;
-    }
-    names.add(bytes.toString('utf8', nameStart, nameStart + nameLength));
-    pos = nameStart + nameLength + extraLength + commentLength;
-  }
-  return names;
+  const names = new Set(readZipDirectory(bytes)?.map((entry) => entry.name));
+  return names.has('[Content_Types].xml') && names.has('word/document.xml');
 }
 
 const utf8 = new TextDecoder('utf-8', { fatal: true });

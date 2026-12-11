@@ -38,3 +38,4 @@ export {
   type VersionDto,
   type VersionStatus,
 } from './documents';
+export { readZipDirectory, type ZipEntry } from './zip';
