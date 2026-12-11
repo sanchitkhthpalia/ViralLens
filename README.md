@@ -55,6 +55,44 @@ Provider notes:
 - "Delete means gone" covers our database and files. It cannot cover database backups kept by the
   host (Neon) or data already sent to the LLM provider (Groq).
 
+## How documents are read
+
+- **PDF:** text and positions come from pdfjs-dist. Each chunk keeps a map from character offsets
+  to boxes on the page, so a quote can be highlighted. Running headers, footers and page numbers
+  are dropped. Tables are detected from column alignment and stored as markdown, one chunk per
+  group of rows, with the header row repeated in each.
+- **Scanned pages:** a page with almost no text layer is read with tesseract.js, locally
+  (`OCR_ENABLED`, `OCR_DPI`, `OCR_MAX_PAGES`).
+- **DOCX:** mammoth, with headings, lists and tables kept. Citations point to a section and
+  paragraph.
+- **TXT:** markdown-style headings, ALL CAPS headings and pipe tables are recognized.
+- **Chunks** follow headings, never split a sentence, and carry about 60 tokens of overlap. They
+  target about 400 tokens and never exceed 480, so each fits the embedding model's 512-token
+  window.
+
+Peak memory of one ingestion, measured in the worker image under a 512 MB limit:
+
+| Document                               | Peak RSS | Time  |
+| -------------------------------------- | -------- | ----- |
+| 154-page text PDF                      | 141 MB   | 0.8 s |
+| 2-page PDF, 1 scanned page             | 323 MB   | 1.0 s |
+| 31-page PDF, 30 scanned pages, 150 DPI | 380 MB   | 9 s   |
+| same, 200 DPI                          | 430 MB   | 13 s  |
+
+Re-run with `npx tsx apps/worker/scripts/measure-memory.ts <file>`.
+
+### Known limitations
+
+- OCR is English only. Tables on scanned pages come out as plain lines of text more often than as
+  tables, and their quality depends on the scan.
+- Tables are found from text alignment. A table without clear column gaps reads as paragraphs, and
+  a table cell that wraps onto several lines is joined back by a heuristic that can merge two short
+  rows.
+- Two-column layouts are handled by a heuristic. Complex layouts (sidebars, text boxes, rotated
+  text) may come out in the wrong order.
+- DOCX citations use section and paragraph, not pages, because a DOCX has no fixed pages.
+- Images and charts are not read, except whole scanned pages.
+
 ## Repo layout
 
 ```

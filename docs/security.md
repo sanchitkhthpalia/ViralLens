@@ -229,6 +229,30 @@ job inside the same `withUser` transaction as the document rows.
   which runs in the worker process. pg-boss 12 has no separate archive table.
 - **Not covered by RLS.** The `pgboss` tables have no RLS. They hold ids only.
 
+## Parsing uploaded files
+
+Every uploaded file is untrusted input to a parser. The code is in `apps/worker/src/ingest/`.
+
+- **PDF (pdfjs-dist).** Opened with font loading into the page disabled, system fonts off and XFA
+  forms off. pdfjs 6 has no eval path at all. Its fonts, CMaps and wasm are read from the
+  installed package, never fetched. A page count over `PDF_MAX_PAGES` is rejected before any page
+  is read.
+- **OCR (tesseract.js).** Only pages with almost no text layer are rendered and read, at
+  `OCR_DPI`, and at most `OCR_MAX_PAGES` of them per document. The English model ships in the
+  `@tesseract.js-data/eng` package; nothing is downloaded at runtime and nothing is cached to disk.
+  The OCR worker is stopped after each document that needed it.
+- **DOCX (mammoth).** Before unzipping, the ZIP directory's declared sizes are checked: at most
+  100 MB uncompressed in total and 40 MB for `word/document.xml`. This stops a zip bomb that is
+  honest about its sizes. A ZIP that lies about them is the known gap (see Known limits).
+  Images in the DOCX are ignored.
+- **Errors.** A file we can't read fails with a fixed, user-safe message (password-protected,
+  damaged, too many pages, no text found). The parser's own error text is never stored or shown.
+  Unexpected errors store a generic message and are retried by pg-boss.
+- **Logs** carry the job id, page, OCR page and chunk counts, timings and a short reason code such
+  as `pdf_password`. Never text, file names or titles.
+- **Idempotent retries.** Saving replaces all chunks of the version in one transaction, so a retry
+  never leaves duplicates or a half-written version.
+
 ## Tables without RLS
 
 - `schema_migrations`: migration bookkeeping. `docchat_app` has no access to it.
@@ -262,6 +286,9 @@ once.
   A larger upload gets a raw 500 from Next before the api sees it. The web app must check the file
   size before uploading (Phase 10). Vercel documents no body limit for external rewrites, only a
   120 s proxy timeout. A 10 MB upload through Vercel has to be tested in Phase 13.
+- The DOCX size check trusts the sizes the ZIP directory declares. A crafted file that understates
+  them gets past the check. The 10 MB upload limit and one job at a time bound the damage to one
+  worker process running out of memory, which pg-boss retries twice and then gives up on.
 - Wherever client IPs can be spoofed (see Client IPs above), one client can try one password
   against many accounts without hitting the per-IP limit. The per-email limit still caps attempts
   on each account.
