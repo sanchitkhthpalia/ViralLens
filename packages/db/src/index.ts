@@ -21,6 +21,7 @@ export {
 export * as chunks from './repositories/chunks';
 export * as documents from './repositories/documents';
 export * as ingestion from './repositories/ingestion';
+export * as retrieval from './repositories/retrieval';
 export * as sessions from './repositories/sessions';
 export * as users from './repositories/users';
 export { startQueue, type Queue, type QueueOptions } from './queue';
