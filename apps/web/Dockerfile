@@ -9,6 +9,7 @@ COPY apps/worker/package.json apps/worker/
 COPY apps/web/package.json apps/web/
 COPY packages/db/package.json packages/db/
 COPY packages/shared/package.json packages/shared/
+COPY packages/models/package.json packages/models/
 COPY eval/package.json eval/
 
 FROM base AS build
