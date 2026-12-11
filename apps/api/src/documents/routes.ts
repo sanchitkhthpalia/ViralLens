@@ -1,10 +1,21 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { documents, ingestion, type Db, type Queue, type Storage } from '@docchat/db';
 import {
+  deletion,
+  documents,
+  ingestion,
+  versions,
+  type Db,
+  type Queue,
+  type Storage,
+} from '@docchat/db';
+import {
+  bestVersionMatch,
+  CHAT_MESSAGES,
   DOCUMENT_MESSAGES,
   MIME_TYPES,
   TITLE_MAX_LENGTH,
   UPLOAD_MESSAGES,
+  type DeletePreviewResponse,
   type DocumentListResponse,
   type DocumentResponse,
   type DocumentStatusResponse,
@@ -36,6 +47,10 @@ export interface DocumentsDeps {
 const MB = 1024 * 1024;
 // The upload holds a quota lock and writes up to MAX_FILE_SIZE_MB of bytes.
 const UPLOAD_TX_TIMEOUT_MS = 30_000;
+// Cascades through chunks with embeddings; a long PDF has hundreds.
+const DELETE_TX_TIMEOUT_MS = 30_000;
+
+const mergeRequestSchema = z.object({ into: z.uuid() }).strict();
 
 const uploadFieldsSchema = z.object({
   title: z.string().trim().min(1).max(TITLE_MAX_LENGTH).optional(),
@@ -89,9 +104,23 @@ export function documentsRouter(deps: DocumentsDeps): express.Router {
     });
   }
 
-  router.post('/', async (req, res) => {
+  /**
+   * One upload. With targetDocumentId null it creates a document; otherwise
+   * it adds a new version to that document, which becomes current once it
+   * has been ingested.
+   */
+  async function upload(req: Request, res: Response, targetDocumentId: string | null) {
     const { userId } = getAuth(req);
     const started = Date.now();
+
+    // Before reading the body: a missing document shouldn't cost an upload.
+    if (
+      targetDocumentId !== null &&
+      !(await db.withUser(userId, (tx) => documents.getDocument(tx, targetDocumentId)))
+    ) {
+      notFound(res);
+      return;
+    }
 
     // Before reading the body, so a rate-limited client can't make us buffer it.
     const limit = await limiter.check(uploadRule, userId);
@@ -149,7 +178,7 @@ export function documentsRouter(deps: DocumentsDeps): express.Router {
       > => {
         await documents.lockUploads(tx);
         const usage = await documents.getUsage(tx);
-        if (usage.documentCount >= config.USER_MAX_DOCUMENTS) {
+        if (targetDocumentId === null && usage.documentCount >= config.USER_MAX_DOCUMENTS) {
           return {
             status: 403,
             code: 'document_quota',
@@ -174,13 +203,29 @@ export function documentsRouter(deps: DocumentsDeps): express.Router {
           };
         }
 
-        const ids = await documents.createDocument(tx, {
-          title: fields.data.title ?? titleFromFilename(filename, TITLE_MAX_LENGTH),
-          filename,
-          mimeType: MIME_TYPES[detected.kind],
-          sizeBytes,
-          sha256,
-        });
+        const fileInfo = { filename, mimeType: MIME_TYPES[detected.kind], sizeBytes, sha256 };
+        let ids: { documentId: string; versionId: string };
+        if (targetDocumentId === null) {
+          const title = fields.data.title ?? titleFromFilename(filename, TITLE_MAX_LENGTH);
+          ids = await documents.createDocument(tx, { ...fileInfo, title });
+          // By name for now. Ingestion checks again with the content.
+          const candidates = await versions.versionCandidates(tx, ids.documentId);
+          await versions.setSuggestion(
+            tx,
+            ids.documentId,
+            bestVersionMatch({ title, filename }, candidates),
+          );
+        } else {
+          const created = await versions.createVersion(tx, targetDocumentId, fileInfo);
+          if (!created) {
+            return {
+              status: 404,
+              code: 'document_not_found',
+              message: DOCUMENT_MESSAGES.notFound,
+            };
+          }
+          ids = { documentId: targetDocumentId, versionId: created.versionId };
+        }
         await storage.put(tx, ids.versionId, file.buffer);
         const ingestionJobId = randomUUID();
         await ingestion.createJob(tx, { id: ingestionJobId, versionId: ids.versionId });
@@ -203,12 +248,105 @@ export function documentsRouter(deps: DocumentsDeps): express.Router {
     logger.info('document uploaded', {
       documentId: outcome.documentId,
       versionId: outcome.versionId,
+      newVersion: targetDocumentId !== null,
       kind: detected.kind,
       sizeBytes,
       ms: Date.now() - started,
     });
     const body: DocumentResponse = { document: toDocumentDto(outcome.document) };
     res.status(201).json(body);
+  }
+
+  router.post('/', (req, res) => upload(req, res, null));
+  router.post('/:id/versions', (req, res) => upload(req, res, req.params.id));
+
+  // "New version of X": the user accepts the suggestion, or picks X.
+  router.post('/:id/merge', async (req, res) => {
+    const parsed = mergeRequestSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      notFound(res, DOCUMENT_MESSAGES.mergeTargetNotFound);
+      return;
+    }
+    const { userId } = getAuth(req);
+    const outcome = await db.withUser(userId, async (tx) => {
+      const merged = await versions.mergeInto(tx, req.params.id, parsed.data.into, {
+        keepFiles: config.VERSION_HISTORY_ENABLED,
+      });
+      return merged.ok
+        ? { merged, document: await documents.getDocument(tx, parsed.data.into) }
+        : { merged, document: null };
+    });
+    if (!outcome.merged.ok || !outcome.document) {
+      const reason = outcome.merged.ok ? 'not_found' : outcome.merged.reason;
+      if (reason === 'not_found') {
+        notFound(res);
+      } else {
+        const body: ErrorResponse = {
+          error:
+            reason === 'same_document'
+              ? DOCUMENT_MESSAGES.mergeSameDocument
+              : DOCUMENT_MESSAGES.mergeHasVersions,
+        };
+        res.status(409).json(body);
+      }
+      return;
+    }
+    logger.info('document merged', {
+      sourceId: req.params.id,
+      documentId: outcome.document.id,
+      versionId: outcome.merged.versionId,
+      madeCurrent: outcome.merged.madeCurrent,
+    });
+    const body: DocumentResponse = { document: toDocumentDto(outcome.document) };
+    res.json(body);
+  });
+
+  router.get('/:id/delete-preview', async (req, res) => {
+    const preview = await db.withUser(getAuth(req).userId, (tx) =>
+      deletion.deletePreview(tx, req.params.id),
+    );
+    if (!preview) {
+      notFound(res);
+      return;
+    }
+    const body: DeletePreviewResponse = preview;
+    res.json(body);
+  });
+
+  // Delete means gone: every version, file, chunk, embedding and job, and
+  // the text of every answer that cited the document, in one transaction.
+  router.delete('/:id', async (req, res) => {
+    const started = Date.now();
+    const result = await db.withUser(
+      getAuth(req).userId,
+      (tx) => deletion.deleteDocument(tx, req.params.id, CHAT_MESSAGES.removed),
+      { timeoutMs: DELETE_TX_TIMEOUT_MS },
+    );
+    if (!result) {
+      notFound(res);
+      return;
+    }
+    logger.info('document deleted', {
+      documentId: req.params.id,
+      ...result,
+      ms: Date.now() - started,
+    });
+    res.status(204).end();
+  });
+
+  // "Separate document": dismiss the suggestion for good.
+  router.post('/:id/keep-separate', async (req, res) => {
+    const doc = await db.withUser(getAuth(req).userId, async (tx) =>
+      (await versions.dismissSuggestion(tx, req.params.id))
+        ? documents.getDocument(tx, req.params.id)
+        : null,
+    );
+    if (!doc) {
+      notFound(res);
+      return;
+    }
+    const body: DocumentResponse = { document: toDocumentDto(doc) };
+    res.json(body);
   });
 
   router.get('/', async (req, res) => {

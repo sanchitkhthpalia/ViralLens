@@ -13,6 +13,12 @@ export function toVersionDto(v: documents.Version): VersionDto {
     sizeBytes: v.sizeBytes,
     pageCount: v.pageCount,
     createdAt: v.createdAt.toISOString(),
+    summaryStatus: v.summaryStatus,
+    summary: v.summary,
+    topics: [...v.topics],
+    documentType: v.documentType,
+    suggestedQuestions: [...v.suggestedQuestions],
+    mentionsAi: v.mentionsAi,
   };
 }
 
@@ -23,6 +29,13 @@ export function toDocumentDto(d: documents.DocumentRecord): DocumentDto {
     createdAt: d.createdAt.toISOString(),
     updatedAt: d.updatedAt.toISOString(),
     versions: d.versions.map(toVersionDto),
+    suggestion: d.suggestion
+      ? {
+          documentId: d.suggestion.documentId,
+          title: d.suggestion.title,
+          reasons: [...d.suggestion.reasons],
+        }
+      : null,
   };
 }
 
