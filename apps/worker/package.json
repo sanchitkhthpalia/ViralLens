@@ -14,6 +14,15 @@
   },
   "dependencies": {
     "@docchat/db": "*",
-    "@docchat/shared": "*"
+    "@docchat/shared": "*",
+    "@napi-rs/canvas": "^1.2.1",
+    "@tesseract.js-data/eng": "^1.0.0",
+    "htmlparser2": "^12.0.0",
+    "mammoth": "^1.13.1",
+    "pdfjs-dist": "^6.5.438",
+    "tesseract.js": "^7.0.0"
+  },
+  "devDependencies": {
+    "docx": "^9.16.2"
   }
 }

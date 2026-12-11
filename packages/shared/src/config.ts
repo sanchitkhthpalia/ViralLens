@@ -56,6 +56,20 @@ export const serverConfigSchema = z
     SUMMARIES_ENABLED: flag(true),
     SUPPORT_CHECK_ENABLED: flag(false),
     INGESTION_CONCURRENCY: positiveInt(1),
+    // Longer PDFs are refused with a message: parsing time and storage are
+    // limited on the free tier.
+    PDF_MAX_PAGES: positiveInt(300),
+    // OCR takes seconds per page on a small CPU.
+    OCR_MAX_PAGES: positiveInt(30),
+    // Scans are rendered at this resolution for OCR. Measured on a 30-page
+    // scan: 150 peaks at about 390 MB RSS, 200 at about 430 MB. 200 reads
+    // small print better.
+    OCR_DPI: positiveInt(150),
+    // Chunk sizes in tokens. The defaults keep every chunk inside the 512
+    // tokens the bge-small / e5-small embedding models read.
+    CHUNK_TARGET_TOKENS: positiveInt(400),
+    CHUNK_MAX_TOKENS: positiveInt(480),
+    CHUNK_OVERLAP_TOKENS: positiveInt(60),
 
     MAX_FILE_SIZE_MB: positiveInt(10),
     USER_STORAGE_LIMIT_MB: positiveInt(25),
