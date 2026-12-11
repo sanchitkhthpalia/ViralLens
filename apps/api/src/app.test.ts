@@ -17,6 +17,8 @@ const unreachableDb = createDb('postgres://nobody:nothing@127.0.0.1:1/none', {
 const unusedQueue: Queue = {
   sendIngest: () => Promise.reject(new Error('queue not available in this test')),
   workIngest: () => Promise.reject(new Error('queue not available in this test')),
+  sendSummary: () => Promise.reject(new Error('queue not available in this test')),
+  workSummary: () => Promise.reject(new Error('queue not available in this test')),
   stopWorking: () => Promise.resolve(),
   stop: () => Promise.resolve(),
 };

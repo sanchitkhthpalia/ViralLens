@@ -4,7 +4,7 @@ import type { AddressInfo } from 'node:net';
 import { createDb, postgresStorage, startQueue, type Db, type Queue } from '@docchat/db';
 import { testAppUrl } from '@docchat/db/testing';
 import { loadServerConfig, silentLogger, type ServerConfig } from '@docchat/shared';
-import { createApp } from '../src/app';
+import { createApp, type AppDeps } from '../src/app';
 import { createPasswordHasher, type PasswordHasher } from '../src/auth/passwords';
 
 export const WEB_ORIGIN = 'http://localhost:3000';
@@ -50,7 +50,10 @@ export function nextIp(): string {
   return `10.${Math.floor(ipCounter / 250) % 250}.${ipCounter % 250}.${process.pid % 250}`;
 }
 
-export async function startTestServer(env: Record<string, string> = {}): Promise<TestServer> {
+export async function startTestServer(
+  env: Record<string, string> = {},
+  overrides: Pick<AppDeps, 'llm' | 'embedder' | 'reranker'> = {},
+): Promise<TestServer> {
   const config = loadServerConfig({
     NODE_ENV: 'test',
     APP_DATABASE_URL: testAppUrl,
@@ -79,6 +82,7 @@ export async function startTestServer(env: Record<string, string> = {}): Promise
     passwords,
     queue,
     storage: postgresStorage,
+    ...overrides,
   });
   const server: Server = app.listen(0);
   await new Promise<void>((resolve) => server.once('listening', resolve));
