@@ -22,6 +22,7 @@ For development with hot reload:
 ```sh
 cp .env.example .env          # then fill in GROQ_API_KEY and SESSION_SECRET
 npm install
+npm run models:download      # embedding and reranker weights, about 56 MB, into .models/
 docker compose up -d postgres postgres-test
 npm run db:migrate
 npm run dev                   # api on :4000, worker, web on :3000
@@ -70,16 +71,54 @@ Provider notes:
   target about 400 tokens and never exceed 480, so each fits the embedding model's 512-token
   window.
 
-Peak memory of one ingestion, measured in the worker image under a 512 MB limit:
+## How search works
 
-| Document                               | Peak RSS | Time  |
-| -------------------------------------- | -------- | ----- |
-| 154-page text PDF                      | 141 MB   | 0.8 s |
-| 2-page PDF, 1 scanned page             | 323 MB   | 1.0 s |
-| 31-page PDF, 30 scanned pages, 150 DPI | 380 MB   | 9 s   |
-| same, 200 DPI                          | 430 MB   | 13 s  |
+- **Embeddings** come from bge-small-en-v1.5 (384 dimensions, int8), run locally with
+  transformers.js. The weights are downloaded when the Docker image is built; at runtime the app
+  refuses to download anything. Each chunk is embedded with its heading path in front.
+- **Two searches** run in one transaction over current versions only: pgvector cosine search and
+  Postgres full-text search. Keyword search ORs the words of the question, so exact codes, numbers
+  and names are found even when the rest of the question doesn't match. The two lists are merged
+  with Reciprocal Rank Fusion.
+- **Reranking:** a local cross-encoder (ms-marco-MiniLM-L-6-v2, int8) reads the question with each
+  of the best 30 chunks and keeps the best 8. `RERANKER_ENABLED=false` skips it and keeps the fused
+  order.
+- **Abstaining:** if the best chunk scores below the threshold, the answer says it couldn't find
+  this in your documents, without calling the LLM. The reranker's score and the embedding's cosine
+  similarity are on different scales, so each has its own threshold (`RETRIEVAL_MIN_RERANK_SCORE`,
+  `RETRIEVAL_MIN_SIMILARITY`). On the test documents, off-topic questions scored at most 1.7e-5 and
+  0.52, answerable ones at least 4.9e-4 and 0.55. The thresholds only stop clearly off-topic
+  questions; a question about the right topic that the documents don't answer is caught later, when
+  the answer's quotes are checked.
 
-Re-run with `npx tsx apps/worker/scripts/measure-memory.ts <file>`.
+## Memory
+
+The free host has 512 MB, and the worker runs inside the api process there. Measured in the
+worker image under a 512 MB limit, as the container's peak memory (what the limit counts):
+
+| Work                                                        | Peak   | Time |
+| ----------------------------------------------------------- | ------ | ---- |
+| A search: embed the question, rerank 30 chunks              | 295 MB | 2 s  |
+| 154-page text PDF: parse, chunk, embed 660 chunks           | 309 MB | 70 s |
+| same, with the reranker already loaded                      | 371 MB | 67 s |
+| 31-page PDF, 30 scanned pages (OCR at 150 DPI), embed       | 344 MB | 13 s |
+| same, with the embedder already loaded                      | 408 MB | 10 s |
+| same, with the embedder and reranker already loaded (worst) | 449 MB | 11 s |
+
+What keeps it there:
+
+- Models load on first use and stay loaded, once per process.
+- OCR and the models are never in memory together. Embedding starts after OCR has stopped, and if
+  the models are already loaded from earlier work, OCR first waits for model calls in progress,
+  unloads the models, and holds new model calls until it has finished.
+- onnxruntime's memory arena is off, so memory used by one batch is returned after it. Batches are
+  small (2 chunks to embed, 4 to rerank): attention memory grows with the square of the input
+  length.
+- The images use jemalloc instead of glibc malloc, which returns freed memory to the system. With
+  glibc the same embedding runs used 333 MB instead of 203 MB.
+
+Re-run with `npx tsx apps/worker/scripts/measure-memory.ts <file>` or `--search`; see the script
+for options.
 
 ### Known limitations
 
@@ -101,6 +140,7 @@ apps/api         Express api
 apps/worker      ingestion worker (also runs inside the api with RUN_WORKER_IN_API=true)
 packages/db      migrations, Row-Level Security, user-scoped data access
 packages/shared  zod schemas, env config, shared types
+packages/models  local embedding and reranker models (transformers.js)
 eval/            evaluation harness and test documents
 ```
 

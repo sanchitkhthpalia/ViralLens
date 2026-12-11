@@ -94,6 +94,23 @@ Retrieval reads `current_chunks`, the chunks of current versions only. It is cre
 `WITH (security_invoker = true)`. A view normally runs with its owner's rights, which would skip
 RLS. With `security_invoker` the reader's policies apply.
 
+## Retrieval
+
+The code is in `packages/db/src/repositories/retrieval.ts` and `apps/api/src/retrieval/`.
+
+- Vector and keyword search run in one `withUser` transaction over `current_chunks`, so RLS limits
+  them to the user and the view to current versions. Loading the chunks repeats both conditions: an
+  id from somewhere else returns nothing.
+- **Iterative index scans.** Each search sets `hnsw.iterative_scan = relaxed_order` (pgvector 0.8),
+  with `SET LOCAL`, so it ends with the transaction. Without it, the HNSW index returns the
+  `ef_search` nearest chunks across all users, and RLS can filter out every one of them: a user
+  with few chunks among many would get no results. A test forces the HNSW plan and shows both
+  cases. At today's sizes the planner usually reads the user's rows through
+  `chunks_user_version_idx` and sorts them exactly, which can't come back empty either.
+- The question is embedded and the chunks are reranked by local models in the api process. No text
+  leaves the server for search.
+- Search writes no logs. Callers log counts, scores and timings, never the question or chunk text.
+
 ## Auth bootstrap: two SECURITY DEFINER functions
 
 Login and session lookup happen before the app knows who the user is, so they can't run under a
