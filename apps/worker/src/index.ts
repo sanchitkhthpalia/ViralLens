@@ -6,11 +6,22 @@ import {
   type Db,
   type Queue,
   type Storage,
+  summaries,
+  type UserTx,
+  versions,
 } from '@docchat/db';
+import { createLlm, type LLM } from '@docchat/llm';
 import { passageText, sharedEmbedder, type Embedder } from '@docchat/models';
-import type { IngestJob, Logger, ServerConfig } from '@docchat/shared';
+import {
+  bestVersionMatch,
+  looksAddressedToAi,
+  type IngestJob,
+  type Logger,
+  type ServerConfig,
+} from '@docchat/shared';
 import { IngestError } from './ingest/errors';
 import { runPipeline } from './ingest/pipeline';
+import { processSummaryJob } from './summary/job';
 
 /**
  * withUser timeout for ingestion writes: hundreds of chunks with embeddings
@@ -46,6 +57,8 @@ export interface IngestDeps {
   pipeline?: typeof runPipeline;
   /** Defaults to the process-wide embedder for EMBEDDING_MODEL. */
   embedder?: Embedder;
+  /** Queues the summary after ingestion. Without it, no summary is queued. */
+  queue?: Pick<Queue, 'sendSummary'>;
 }
 
 // Chunks per progress update while embedding.
@@ -69,9 +82,13 @@ export async function processIngestJob(deps: IngestDeps, job: IngestJob): Promis
       if (!(await ingestion.markRunning(tx, job.ingestionJobId, job.versionId))) {
         return null;
       }
-      const version = await documents.getVersion(tx, job.documentId, job.versionId);
+      // By id alone: a merge can move the version to another document after
+      // the job was queued.
+      const version = await documents.getVersionById(tx, job.versionId);
       const bytes = version ? await storage.get(tx, version.id) : null;
-      return version && bytes ? { mimeType: version.mimeType, bytes } : null;
+      return version && bytes
+        ? { mimeType: version.mimeType, filename: version.filename, bytes }
+        : null;
     },
     txOptions,
   );
@@ -127,16 +144,22 @@ export async function processIngestJob(deps: IngestDeps, job: IngestJob): Promis
       );
     }
 
-    await db.withUser(
+    const saved = await db.withUser(
       job.userId,
       async (tx) => {
+        // Locks the document's versions. Null if the document was deleted
+        // while this job ran.
+        const family = await versions.lockFamily(tx, job.versionId);
+        if (!family) {
+          return null;
+        }
         await ingestion.updateProgress(tx, job.ingestionJobId, {
           stage: 'saving',
           pagesDone: result.pageCount ?? 0,
           pagesTotal: result.pageCount,
         });
         await chunks.replaceChunks(tx, {
-          documentId: job.documentId,
+          documentId: family.documentId,
           versionId: job.versionId,
           chunks: result.chunks.map((chunk, i) => ({
             ...chunk,
@@ -144,11 +167,36 @@ export async function processIngestJob(deps: IngestDeps, job: IngestJob): Promis
           })),
         });
         await ingestion.markDone(tx, job.ingestionJobId, job.versionId, result.pageCount);
+        // The switch happens here, in the same transaction as the chunks:
+        // until now the previous version stayed current and searchable.
+        const switched = await versions.makeCurrent(tx, job.versionId, {
+          keepFiles: config.VERSION_HISTORY_ENABLED,
+        });
+        if (family.versions.length === 1) {
+          await refreshSuggestion(tx, family.documentId, input.filename);
+        }
+        await summaries.setMentionsAi(
+          tx,
+          job.versionId,
+          result.chunks.some((chunk) => looksAddressedToAi(chunk.content)),
+        );
+        // Queued in this transaction, so it exists exactly when the chunks do.
+        if (config.SUMMARIES_ENABLED && deps.queue && switched.current) {
+          await summaries.setSummaryStatus(tx, job.versionId, 'pending');
+          await deps.queue.sendSummary({ userId: job.userId, versionId: job.versionId }, { tx });
+        }
+        return switched;
       },
       txOptions,
     );
+    if (!saved) {
+      logger.info('ingest skipped', { jobId: job.ingestionJobId, reason: 'gone' });
+      return;
+    }
     logger.info('ingest done', {
       jobId: job.ingestionJobId,
+      current: saved.current,
+      superseded: saved.superseded.length,
       chunks: result.chunks.length,
       pages: result.pageCount,
       ocrPages: result.ocrPages.length,
@@ -179,6 +227,24 @@ export async function processIngestJob(deps: IngestDeps, job: IngestJob): Promis
 }
 
 /**
+ * A new document's content is known now, so check again whether it is
+ * probably a new version of another document. Content can add a suggestion
+ * the file name missed, or remove one the name suggested wrongly.
+ */
+async function refreshSuggestion(tx: UserTx, documentId: string, filename: string): Promise<void> {
+  const doc = await documents.getDocument(tx, documentId);
+  if (!doc) {
+    return;
+  }
+  const candidates = await versions.versionCandidates(tx, documentId);
+  await versions.setSuggestion(
+    tx,
+    documentId,
+    bestVersionMatch({ title: doc.title, filename }, candidates),
+  );
+}
+
+/**
  * Starts taking ingestion jobs. Runs as its own process (compose) or inside
  * the api process when RUN_WORKER_IN_API=true (the free host has no
  * always-on worker). The caller owns db and queue and closes them.
@@ -188,11 +254,21 @@ export async function startWorker({
   logger,
   db,
   queue,
-}: WorkerOptions): Promise<WorkerHandle> {
+  llm,
+}: WorkerOptions & { llm?: LLM }): Promise<WorkerHandle> {
   await queue.workIngest(config.INGESTION_CONCURRENCY, (job) =>
-    processIngestJob({ db, logger, config }, job),
+    processIngestJob({ db, logger, config, queue }, job),
   );
-  logger.info('worker started', { concurrency: config.INGESTION_CONCURRENCY });
+  if (config.SUMMARIES_ENABLED) {
+    const summaryLlm = llm ?? createLlm(config);
+    await queue.workSummary((job) =>
+      processSummaryJob({ db, llm: summaryLlm, queue, config, logger }, job),
+    );
+  }
+  logger.info('worker started', {
+    concurrency: config.INGESTION_CONCURRENCY,
+    summaries: config.SUMMARIES_ENABLED,
+  });
   return {
     async stop() {
       await queue.stopWorking();

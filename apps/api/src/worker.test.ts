@@ -12,6 +12,8 @@ const workIngest = vi.fn(() => Promise.resolve());
 const queue: Queue = {
   sendIngest: () => Promise.reject(new Error('not used')),
   workIngest,
+  sendSummary: () => Promise.reject(new Error('not used')),
+  workSummary: vi.fn(() => Promise.resolve()),
   stopWorking: () => Promise.resolve(),
   stop: () => Promise.resolve(),
 };
