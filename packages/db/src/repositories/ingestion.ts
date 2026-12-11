@@ -34,14 +34,33 @@ export async function markRunning(tx: UserTx, jobId: string, versionId: string):
   return true;
 }
 
-export async function markDone(tx: UserTx, jobId: string, versionId: string): Promise<void> {
+/** Progress shown while a job runs. Returns false when the job row is gone. */
+export async function updateProgress(
+  tx: UserTx,
+  jobId: string,
+  progress: { stage: string; pagesDone: number; pagesTotal: number | null },
+): Promise<boolean> {
+  const { rowCount } = await tx.query(
+    `UPDATE ingestion_jobs SET stage = $2, pages_done = $3, pages_total = $4, updated_at = now()
+     WHERE id = $1`,
+    [jobId, progress.stage, progress.pagesDone, progress.pagesTotal],
+  );
+  return rowCount === 1;
+}
+
+export async function markDone(
+  tx: UserTx,
+  jobId: string,
+  versionId: string,
+  pageCount: number | null = null,
+): Promise<void> {
   await tx.query(
     "UPDATE ingestion_jobs SET status = 'done', stage = 'done', updated_at = now() WHERE id = $1",
     [jobId],
   );
   await tx.query(
-    "UPDATE document_versions SET status = 'ready', ingested_at = now() WHERE id = $1",
-    [versionId],
+    "UPDATE document_versions SET status = 'ready', ingested_at = now(), page_count = $2 WHERE id = $1",
+    [versionId, pageCount],
   );
 }
 

@@ -18,6 +18,7 @@ export {
   type MigrateOptions,
   type MigrateResult,
 } from './migrations';
+export * as chunks from './repositories/chunks';
 export * as documents from './repositories/documents';
 export * as ingestion from './repositories/ingestion';
 export * as sessions from './repositories/sessions';
