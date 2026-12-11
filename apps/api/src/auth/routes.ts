@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import { sessions, users, type Db } from '@docchat/db';
+import { deletion, sessions, users, type Db } from '@docchat/db';
 import {
   AUTH_MESSAGES,
+  deleteAccountRequestSchema,
   loginRequestSchema,
   signupRequestSchema,
   signupsPausedMessage,
@@ -26,6 +27,8 @@ export interface AuthDeps {
 }
 
 const UNIQUE_VIOLATION = '23505';
+// Cascades through every table the user has rows in.
+const ACCOUNT_DELETE_TX_TIMEOUT_MS = 30_000;
 
 export function authRouter({ db, config, logger, passwords, limiter, cookie }: AuthDeps): Router {
   const router = Router();
@@ -50,6 +53,12 @@ export function authRouter({ db, config, logger, passwords, limiter, cookie }: A
       scope: 'signup-global',
       max: config.AUTH_SIGNUP_GLOBAL_MAX_PER_HOUR,
       windowSeconds: 3600,
+    },
+    // Password checks on account deletion, per user, like login per email.
+    deleteAccount: {
+      scope: 'delete-account',
+      max: config.AUTH_LOGIN_MAX_PER_EMAIL,
+      windowSeconds: config.AUTH_LOGIN_WINDOW_MINUTES * 60,
     },
   } satisfies Record<string, RateLimitRule>;
 
@@ -183,10 +192,33 @@ export function authRouter({ db, config, logger, passwords, limiter, cookie }: A
     res.json(response);
   });
 
-  // TODO(Phase 8): delete everything belonging to the user, sessions and
-  // files included, in one transaction.
-  router.delete('/account', requireAuth(db, cookie), (_req, res) => {
-    res.status(501).json({ error: AUTH_MESSAGES.accountDeletionUnavailable });
+  // Deletes the user and everything they own, sessions and files included,
+  // in one transaction. The password is asked again, so a session left open
+  // on a shared computer can't delete the account.
+  router.delete('/account', requireAuth(db, cookie), async (req, res) => {
+    const { userId } = getAuth(req);
+    const body = deleteAccountRequestSchema.safeParse(req.body ?? {});
+    if (!body.success) {
+      res.status(400).json({ error: AUTH_MESSAGES.accountDeletionNeedsPassword });
+      return;
+    }
+    if (!(await withinLimit(rules.deleteAccount, userId, res))) {
+      return;
+    }
+    const storedHash = await db.withUser(userId, (tx) => users.getPasswordHash(tx));
+    // argon2 runs outside any transaction.
+    if (!storedHash || !(await passwords.verify(storedHash, body.data.password))) {
+      logger.info('account deletion refused', { userId, reason: 'wrong_password' });
+      res.status(403).json({ error: AUTH_MESSAGES.accountDeletionWrongPassword });
+      return;
+    }
+    const started = Date.now();
+    const result = await db.withUser(userId, (tx) => deletion.deleteAccount(tx), {
+      timeoutMs: ACCOUNT_DELETE_TX_TIMEOUT_MS,
+    });
+    cookie.clear(res);
+    logger.info('account deleted', { userId, jobs: result.jobs, ms: Date.now() - started });
+    res.status(204).end();
   });
 
   return router;

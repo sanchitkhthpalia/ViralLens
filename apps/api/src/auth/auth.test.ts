@@ -193,9 +193,10 @@ describe('sessions on protected routes', () => {
     expect(res.setCookies.some((c) => c.startsWith('docchat_session=;'))).toBe(true);
   });
 
-  it('DELETE /auth/account is a stub until Phase 8, and still needs a session', async () => {
+  // The rest of account deletion is in documents/deletion.test.ts.
+  it('DELETE /auth/account needs a session and the password', async () => {
     const { cookie } = await loggedInUser();
-    expect((await t.request('/auth/account', { method: 'DELETE', cookie })).status).toBe(501);
+    expect((await t.request('/auth/account', { method: 'DELETE', cookie })).status).toBe(400);
     expect((await t.request('/auth/account', { method: 'DELETE' })).status).toBe(401);
   });
 });
