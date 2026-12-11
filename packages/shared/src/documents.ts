@@ -1,5 +1,23 @@
+import type { SuggestionReason } from './versions';
+
 export type FileKind = 'pdf' | 'docx' | 'txt';
 export type VersionStatus = 'queued' | 'processing' | 'ready' | 'failed';
+export type SummaryStatus = 'none' | 'pending' | 'waiting' | 'done' | 'failed';
+
+/** What a summary sorts documents into. */
+export const DOCUMENT_TYPES = [
+  'contract',
+  'policy',
+  'manual',
+  'report',
+  'letter',
+  'invoice',
+  'form',
+  'notes',
+  'article',
+  'other',
+] as const;
+export type DocumentType = (typeof DOCUMENT_TYPES)[number];
 
 export const MIME_TYPES: Record<FileKind, string> = {
   pdf: 'application/pdf',
@@ -21,6 +39,17 @@ export interface VersionDto {
   sizeBytes: number;
   pageCount: number | null;
   createdAt: string;
+  /**
+   * pending: being written. waiting: the daily LLM limit was reached, it
+   * will be written tomorrow. none: summaries are off.
+   */
+  summaryStatus: SummaryStatus;
+  summary: string | null;
+  topics: string[];
+  documentType: string | null;
+  suggestedQuestions: string[];
+  /** Show "This document contains text addressed to AI systems". */
+  mentionsAi: boolean;
 }
 
 export interface DocumentDto {
@@ -30,6 +59,12 @@ export interface DocumentDto {
   updatedAt: string;
   /** Newest first. */
   versions: VersionDto[];
+  /**
+   * A document this one is probably a new version of. The user chooses:
+   * POST /documents/:id/merge to make it a new version, or
+   * POST /documents/:id/keep-separate.
+   */
+  suggestion: { documentId: string; title: string; reasons: SuggestionReason[] } | null;
 }
 
 export interface DocumentResponse {
@@ -52,6 +87,14 @@ export interface DocumentStatusResponse {
   errorMessage: string | null;
 }
 
+/** GET /documents/:id/delete-preview: what deleting will remove. */
+export interface DeletePreviewResponse {
+  versions: number;
+  bytes: number;
+  /** Answers that cited the document and will be replaced by the removal marker. */
+  answers: number;
+}
+
 export interface UsageResponse {
   storage: { usedBytes: number; limitBytes: number };
   documents: { count: number; limit: number };
@@ -70,7 +113,8 @@ export type UploadErrorCode =
   | 'storage_quota'
   | 'document_quota'
   | 'global_storage_full'
-  | 'rate_limited';
+  | 'rate_limited'
+  | 'document_not_found';
 
 const minutes = (seconds: number): string => {
   const m = Math.max(1, Math.ceil(seconds / 60));
@@ -109,4 +153,8 @@ export const UPLOAD_MESSAGES = {
 export const DOCUMENT_MESSAGES = {
   notFound: 'Document not found.',
   versionNotFound: 'That version of the document was not found.',
+  mergeTargetNotFound: 'The document to add this version to was not found.',
+  mergeSameDocument: "A document can't be a new version of itself.",
+  mergeHasVersions:
+    'This document already has several versions, so it can only be kept separate. Upload the file again as a new version instead.',
 } as const;

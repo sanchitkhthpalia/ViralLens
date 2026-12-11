@@ -18,6 +18,12 @@ export const loginRequestSchema = z.object({
 });
 export type LoginRequest = z.infer<typeof loginRequestSchema>;
 
+/** Deleting an account asks for the password again. */
+export const deleteAccountRequestSchema = z
+  .object({ password: z.string().min(1).max(PASSWORD_MAX_LENGTH) })
+  .strict();
+export type DeleteAccountRequest = z.infer<typeof deleteAccountRequestSchema>;
+
 export interface AuthUser {
   id: string;
   email: string;
@@ -36,6 +42,8 @@ export interface ErrorResponse {
   error: string;
   /** Present when the UI may want to react to a specific case. */
   code?: string;
+  /** For limits: when they reset (ISO 8601), so the UI can show it in local time. */
+  resetAt?: string;
 }
 
 /** Messages the web app shows as they are. */
@@ -47,7 +55,8 @@ export const AUTH_MESSAGES = {
   loginInvalid: 'Enter your email and password.',
   notLoggedIn: 'Please log in to continue.',
   crossOrigin: "This request didn't come from the DocChat app, so it was blocked.",
-  accountDeletionUnavailable: "Account deletion isn't available yet.",
+  accountDeletionNeedsPassword: 'Enter your password to delete your account.',
+  accountDeletionWrongPassword: "That password isn't right, so your account was not deleted.",
 } as const;
 
 /** "Too many attempts" message with a reset time the user can act on. */

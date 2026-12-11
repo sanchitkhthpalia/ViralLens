@@ -8,6 +8,7 @@ export {
 export { createLogger, silentLogger, type LogFields, type Logger, type LogLevel } from './log';
 export {
   AUTH_MESSAGES,
+  deleteAccountRequestSchema,
   loginRequestSchema,
   PASSWORD_MAX_LENGTH,
   PASSWORD_MIN_LENGTH,
@@ -15,27 +16,70 @@ export {
   signupsPausedMessage,
   tooManyAttemptsMessage,
   type AuthUser,
+  type DeleteAccountRequest,
   type ErrorResponse,
   type LoginRequest,
   type MeResponse,
   type MessageResponse,
   type SignupRequest,
 } from './auth';
-export { INGEST_QUEUE, ingestJobSchema, type IngestJob } from './jobs';
+export {
+  INGEST_QUEUE,
+  ingestJobSchema,
+  SUMMARY_QUEUE,
+  summaryJobSchema,
+  type IngestJob,
+  type SummaryJob,
+} from './jobs';
 export {
   DOCUMENT_MESSAGES,
+  DOCUMENT_TYPES,
   formatMegabytes,
   MIME_TYPES,
   TITLE_MAX_LENGTH,
   UPLOAD_MESSAGES,
   type DocumentDto,
+  type DeletePreviewResponse,
   type DocumentListResponse,
   type DocumentResponse,
   type DocumentStatusResponse,
+  type DocumentType,
+  type SummaryStatus,
   type FileKind,
   type UploadErrorCode,
   type UsageResponse,
   type VersionDto,
   type VersionStatus,
 } from './documents';
+export {
+  bestVersionMatch,
+  nameSimilarity,
+  normalizeName,
+  type SuggestionReason,
+  type VersionCandidate,
+  type VersionMatch,
+} from './versions';
+export { looksAddressedToAi, sentenceAround } from './ai-text';
 export { readZipDirectory, type ZipEntry } from './zip';
+export { findQuote, normalize, normalizeWithMap, type NormalizedText } from './normalize';
+export {
+  askRequestSchema,
+  CHAT_MESSAGES,
+  CONVERSATION_TITLE_MAX_LENGTH,
+  createConversationRequestSchema,
+  QUESTION_MAX_LENGTH,
+  type AnswerEvent,
+  type AnswerStage,
+  type AskRequest,
+  type BoxDto,
+  type ChatErrorCode,
+  type CitationDto,
+  type CitationLocatorDto,
+  type ClaimDto,
+  type ConversationDto,
+  type ConversationListResponse,
+  type ConversationResponse,
+  type CreateConversationRequest,
+  type MessageDto,
+  type MessageStatus,
+} from './chat';

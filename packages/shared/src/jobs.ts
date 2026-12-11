@@ -13,3 +13,12 @@ export const ingestJobSchema = z.strictObject({
   ingestionJobId: z.uuid(),
 });
 export type IngestJob = z.infer<typeof ingestJobSchema>;
+
+export const SUMMARY_QUEUE = 'summarize';
+
+/** Payload of a summary job. IDs only, like ingestion. */
+export const summaryJobSchema = z.strictObject({
+  userId: z.uuid(),
+  versionId: z.uuid(),
+});
+export type SummaryJob = z.infer<typeof summaryJobSchema>;

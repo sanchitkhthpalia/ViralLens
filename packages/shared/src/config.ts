@@ -43,7 +43,17 @@ export const serverConfigSchema = z
     RUN_WORKER_IN_API: flag(false),
 
     LLM_PROVIDER: z.enum(['groq', 'ollama']).default('groq'),
-    LLM_MODEL: z.string().min(1).default('llama-3.3-70b-versatile'),
+    // Groq shut down the llama-3.x models for free use on 2026-08-16. The
+    // gpt-oss models support strict JSON schema output.
+    LLM_MODEL: z.string().min(1).default('openai/gpt-oss-120b'),
+    // gpt-oss reasons before it answers; the reasoning tokens count against
+    // the free tier's tokens per minute, so keep it low.
+    LLM_REASONING_EFFORT: z.enum(['low', 'medium', 'high']).default('low'),
+    LLM_MAX_OUTPUT_TOKENS: positiveInt(2000),
+    // Most tokens of retrieved chunks sent with one question. The free tier
+    // allows 8,000 tokens a minute, prompt and answer together.
+    LLM_CONTEXT_TOKENS: positiveInt(3000),
+    LLM_TIMEOUT_SECONDS: positiveInt(45),
     // Only needed when an LLM call is made, so the app can start without it.
     GROQ_API_KEY: optionalString,
     OLLAMA_URL: z.url().default('http://localhost:11434'),
@@ -59,6 +69,10 @@ export const serverConfigSchema = z
     OCR_ENABLED: flag(true),
     SUMMARIES_ENABLED: flag(true),
     SUPPORT_CHECK_ENABLED: flag(false),
+    // Keep the files of superseded versions. Off by default: kept files
+    // count toward the user's storage quota, and answers come only from the
+    // current version anyway.
+    VERSION_HISTORY_ENABLED: flag(false),
     INGESTION_CONCURRENCY: positiveInt(1),
     // Longer PDFs are refused with a message: parsing time and storage are
     // limited on the free tier.
@@ -104,7 +118,10 @@ export const serverConfigSchema = z
     // Backstop that doesn't depend on client IPs, which a proxy may not
     // report reliably. Protects free-tier storage from mass signups.
     AUTH_SIGNUP_GLOBAL_MAX_PER_HOUR: positiveInt(100),
-    DAILY_LLM_CALL_CAP: positiveInt(800),
+    // Every LLM call counts: rewrite, answer and support check. Groq's free
+    // tier allows 1,000 requests and 200,000 tokens a day; an answer takes
+    // about 5,000 tokens, so tokens run out first, near 40 answers.
+    DAILY_LLM_CALL_CAP: positiveInt(100),
   })
   .superRefine((config, ctx) => {
     if (config.NODE_ENV === 'production' && config.SESSION_SECRET === DEV_SESSION_SECRET) {
