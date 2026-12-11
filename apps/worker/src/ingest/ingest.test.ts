@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import { registerModel, useModels } from '@docchat/models';
 import { MIME_TYPES } from '@docchat/shared';
 import { afterAll, describe, expect, it } from 'vitest';
 import { chunkDocument, type ChunkDraft, type ChunkOptions } from './chunker';
@@ -177,6 +178,35 @@ describe('PDF with a table across a page break (report.pdf)', () => {
 });
 
 describe('PDF with a scanned page (scanned.pdf)', () => {
+  it('unloads the local models before OCR and keeps them out until it ends', async () => {
+    const events: string[] = [];
+    const unregister = registerModel(() => {
+      events.push('models unloaded');
+      return Promise.resolve();
+    });
+    try {
+      await parsePdf(
+        fixture('scanned.pdf'),
+        pdfOptions({
+          onProgress: async ({ stage }) => {
+            if (stage !== 'recognizing text') return;
+            events.push('ocr page');
+            // A model call made during OCR runs only after OCR has finished.
+            void useModels(() => {
+              events.push('model call');
+              return Promise.resolve();
+            });
+            await Promise.resolve();
+          },
+        }),
+      );
+      await useModels(() => Promise.resolve());
+      expect(events).toEqual(['models unloaded', 'ocr page', 'model call']);
+    } finally {
+      unregister();
+    }
+  }, 60_000);
+
   it(
     'OCRs the image-only page and keeps its page number and boxes',
     { timeout: 60_000 },

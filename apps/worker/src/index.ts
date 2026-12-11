@@ -7,6 +7,7 @@ import {
   type Queue,
   type Storage,
 } from '@docchat/db';
+import { passageText, sharedEmbedder, type Embedder } from '@docchat/models';
 import type { IngestJob, Logger, ServerConfig } from '@docchat/shared';
 import { IngestError } from './ingest/errors';
 import { runPipeline } from './ingest/pipeline';
@@ -43,7 +44,12 @@ export interface IngestDeps {
   storage?: Storage;
   /** Defaults to runPipeline. Tests pass a failing one. */
   pipeline?: typeof runPipeline;
+  /** Defaults to the process-wide embedder for EMBEDDING_MODEL. */
+  embedder?: Embedder;
 }
+
+// Chunks per progress update while embedding.
+const EMBED_GROUP = 32;
 
 /**
  * Handles one ingestion job: read the file in one transaction, parse and
@@ -103,6 +109,24 @@ export async function processIngestJob(deps: IngestDeps, job: IngestJob): Promis
       },
     });
 
+    // Embedding starts only now, after parsing has finished and the PDF
+    // reader has stopped the OCR engine, so the two models are never in
+    // memory together in this job.
+    const embedder = deps.embedder ?? sharedEmbedder(config.EMBEDDING_MODEL);
+    const embeddings: number[][] = [];
+    for (let i = 0; i < result.chunks.length; i += EMBED_GROUP) {
+      const group = result.chunks.slice(i, i + EMBED_GROUP);
+      embeddings.push(...(await embedder.embedDocuments(group.map(passageText))));
+      // For this stage the counts are chunks, not pages.
+      await db.withUser(job.userId, (tx) =>
+        ingestion.updateProgress(tx, job.ingestionJobId, {
+          stage: 'indexing',
+          pagesDone: embeddings.length,
+          pagesTotal: result.chunks.length,
+        }),
+      );
+    }
+
     await db.withUser(
       job.userId,
       async (tx) => {
@@ -114,7 +138,10 @@ export async function processIngestJob(deps: IngestDeps, job: IngestJob): Promis
         await chunks.replaceChunks(tx, {
           documentId: job.documentId,
           versionId: job.versionId,
-          chunks: result.chunks,
+          chunks: result.chunks.map((chunk, i) => ({
+            ...chunk,
+            embedding: embeddings[i] ?? [],
+          })),
         });
         await ingestion.markDone(tx, job.ingestionJobId, job.versionId, result.pageCount);
       },

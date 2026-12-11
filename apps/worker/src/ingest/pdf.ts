@@ -1,6 +1,7 @@
 import { createRequire } from 'node:module';
 import type * as PdfjsModule from 'pdfjs-dist/legacy/build/pdf.mjs';
 import path from 'node:path';
+import { withModelsUnloaded } from '@docchat/models';
 import { IngestError, INGEST_MESSAGES } from './errors';
 import { layoutPages, type RawItem, type RawPage } from './layout';
 import { recognizePage, stopOcr } from './ocr';
@@ -107,36 +108,40 @@ export async function parsePdf(bytes: Buffer, options: PdfOptions): Promise<Pars
           'pdf_too_many_scanned_pages',
         );
       }
-      const { createCanvas } = await import('@napi-rs/canvas');
-      const scale = options.ocrDpi / 72;
-      try {
-        for (const [i, n] of scanned.entries()) {
-          const page = await doc.getPage(n);
-          const viewport = page.getViewport({ scale });
-          const canvas = createCanvas(Math.ceil(viewport.width), Math.ceil(viewport.height));
-          const context = canvas.getContext('2d');
-          context.fillStyle = '#ffffff';
-          context.fillRect(0, 0, canvas.width, canvas.height);
-          await page.render({ canvas, canvasContext: context, viewport }).promise;
-          const png = await canvas.encode('png');
-          page.cleanup();
-          const target = pages[n - 1];
-          if (target) {
-            target.items = await recognizePage(png, scale);
-            target.ocr = true;
+      // The embedder and reranker are unloaded first and can't load again
+      // until OCR has stopped: together they don't fit in 512 MB.
+      await withModelsUnloaded(async () => {
+        const { createCanvas } = await import('@napi-rs/canvas');
+        const scale = options.ocrDpi / 72;
+        try {
+          for (const [i, n] of scanned.entries()) {
+            const page = await doc.getPage(n);
+            const viewport = page.getViewport({ scale });
+            const canvas = createCanvas(Math.ceil(viewport.width), Math.ceil(viewport.height));
+            const context = canvas.getContext('2d');
+            context.fillStyle = '#ffffff';
+            context.fillRect(0, 0, canvas.width, canvas.height);
+            await page.render({ canvas, canvasContext: context, viewport }).promise;
+            const png = await canvas.encode('png');
+            page.cleanup();
+            const target = pages[n - 1];
+            if (target) {
+              target.items = await recognizePage(png, scale);
+              target.ocr = true;
+            }
+            ocrPages.push(n);
+            await options.onProgress({
+              stage: 'recognizing text',
+              pagesDone: i + 1,
+              pagesTotal: scanned.length,
+            });
           }
-          ocrPages.push(n);
-          await options.onProgress({
-            stage: 'recognizing text',
-            pagesDone: i + 1,
-            pagesTotal: scanned.length,
-          });
+        } finally {
+          // tesseract holds about 270 MB while loaded. Scans are rare, so give
+          // it back after each document instead of keeping it for the next.
+          await stopOcr();
         }
-      } finally {
-        // tesseract holds about 270 MB while loaded. Scans are rare, so give
-        // it back after each document instead of keeping it for the next.
-        await stopOcr();
-      }
+      });
     }
 
     const blocks = layoutPages(pages);

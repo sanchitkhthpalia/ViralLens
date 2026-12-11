@@ -9,6 +9,8 @@ export interface NewChunk {
   boxMap: unknown[] | null;
   headingPath: string[];
   tokenCount: number;
+  /** Unit-length vector, EMBEDDING_DIMENSIONS long. */
+  embedding: number[];
 }
 
 // Rows per INSERT. Box maps make rows large, so keep each statement modest.
@@ -34,15 +36,16 @@ export async function replaceChunks(
       box_map: c.boxMap,
       heading_path: c.headingPath,
       token_count: c.tokenCount,
+      embedding: c.embedding,
     }));
     await tx.query(
       `INSERT INTO chunks (user_id, document_id, version_id, chunk_index, content, content_type,
-         page_start, page_end, locator, box_map, heading_path, token_count)
+         page_start, page_end, locator, box_map, heading_path, token_count, embedding)
        SELECT $1, $2, $3, r.chunk_index, r.content, r.content_type, r.page_start, r.page_end,
-              r.locator, r.box_map, r.heading_path, r.token_count
+              r.locator, r.box_map, r.heading_path, r.token_count, r.embedding::text::vector
        FROM jsonb_to_recordset($4::jsonb) AS r(
          chunk_index int, content text, content_type text, page_start int, page_end int,
-         locator jsonb, box_map jsonb, heading_path text[], token_count int)`,
+         locator jsonb, box_map jsonb, heading_path text[], token_count int, embedding jsonb)`,
       [tx.userId, input.documentId, input.versionId, JSON.stringify(rows)],
     );
   }

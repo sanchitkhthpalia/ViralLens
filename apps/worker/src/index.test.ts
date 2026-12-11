@@ -93,6 +93,18 @@ describe('processIngestJob', () => {
       locator: { kind: 'page', pageStart: 1, pageEnd: 1 },
     });
     expect(stored[0]?.boxMap?.length).toBeGreaterThan(0);
+    // Every chunk is embedded: a unit-length vector of the right size.
+    const vectors = await db.withUser(job.userId, (tx) =>
+      tx.query<{ dims: number; norm: number }>(
+        'SELECT vector_dims(embedding) AS dims, vector_norm(embedding) AS norm FROM chunks WHERE version_id = $1',
+        [job.versionId],
+      ),
+    );
+    expect(vectors.rows).toHaveLength(stored.length);
+    for (const row of vectors.rows) {
+      expect(row.dims).toBe(384);
+      expect(row.norm).toBeCloseTo(1, 3);
+    }
   });
 
   it('stores section locators for a DOCX', async () => {
