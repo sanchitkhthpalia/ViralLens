@@ -51,6 +51,10 @@ export const serverConfigSchema = z
     EMBEDDING_MODEL: z.string().min(1).default('Xenova/bge-small-en-v1.5'),
     RERANKER_MODEL: z.string().min(1).default('Xenova/ms-marco-MiniLM-L-6-v2'),
 
+    // Where the model weights are. Docker images set it; local dev defaults
+    // to .models/ in the repo root (npm run models:download).
+    MODELS_DIR: optionalString,
+
     RERANKER_ENABLED: flag(true),
     OCR_ENABLED: flag(true),
     SUMMARIES_ENABLED: flag(true),
@@ -70,6 +74,21 @@ export const serverConfigSchema = z
     CHUNK_TARGET_TOKENS: positiveInt(400),
     CHUNK_MAX_TOKENS: positiveInt(480),
     CHUNK_OVERLAP_TOKENS: positiveInt(60),
+
+    // Retrieval. Candidates come from each of vector and keyword search; the
+    // reranker scores the best RETRIEVAL_CANDIDATES after fusion, and the
+    // best RETRIEVAL_TOP_K go to the answer.
+    RETRIEVAL_CANDIDATES: positiveInt(30),
+    RETRIEVAL_TOP_K: positiveInt(8),
+    // The answer abstains without calling the LLM when the best chunk scores
+    // below the threshold. The scores are on different scales, so each has
+    // its own: the reranker's probability (0 to 1) when RERANKER_ENABLED,
+    // otherwise the embedding's cosine similarity. On the fixtures,
+    // off-topic questions scored at most 1.7e-5 / 0.52 and answerable ones
+    // at least 4.9e-4 / 0.55. The gate only stops clearly off-topic
+    // questions; quote verification handles the rest. Phase 11 tunes both.
+    RETRIEVAL_MIN_RERANK_SCORE: z.coerce.number().min(0).max(1).default(0.0001),
+    RETRIEVAL_MIN_SIMILARITY: z.coerce.number().min(-1).max(1).default(0.5),
 
     MAX_FILE_SIZE_MB: positiveInt(10),
     USER_STORAGE_LIMIT_MB: positiveInt(25),
