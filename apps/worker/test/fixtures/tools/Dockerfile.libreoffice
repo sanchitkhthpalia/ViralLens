@@ -1,0 +1,9 @@
+# Converts generated DOCX fixtures to PDF with a real office suite, so the
+# PDF fixtures look like what users upload. Used only by generate.ts; never
+# part of the app images.
+FROM debian:bookworm-slim
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends libreoffice-writer-nogui fonts-dejavu-core fonts-liberation \
+  && rm -rf /var/lib/apt/lists/*
+WORKDIR /work
+ENTRYPOINT ["soffice", "--headless", "--norestore"]
