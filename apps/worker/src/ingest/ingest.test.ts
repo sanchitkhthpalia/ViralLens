@@ -423,6 +423,24 @@ describe('layout of positioned text', () => {
     expect(texts).toEqual(['Body text of page 1.', 'Body text of page 2.', 'Body text of page 3.']);
   });
 
+  it('drops table-of-contents entries but keeps sentences that end in a number', () => {
+    const blocks = layoutPages([
+      page(1, [
+        item('Contents', 72, 80, 14),
+        item('1. Introduction', 72, 110),
+        item('. . . . . . . . . . . 1', 300, 110),
+        item('2.3 Authenticators ......................... 14', 72, 124),
+        item('Preface ........ iv', 72, 138),
+        item('The fee rose by 12.5 percent in 2024.', 72, 200),
+        item('See section 4.2... and note 3', 72, 214),
+      ]),
+    ]);
+    const text = blocks.map((b) => (b.kind === 'table' ? '' : b.text)).join('\n');
+    expect(text).not.toMatch(/Introduction|Authenticators|Preface/);
+    expect(text).toContain('The fee rose by 12.5 percent in 2024.');
+    expect(text).toContain('See section 4.2... and note 3');
+  });
+
   it('reads two columns of prose column by column instead of as a table', () => {
     const left = [
       'The left column starts the article and keeps going for a while longer.',

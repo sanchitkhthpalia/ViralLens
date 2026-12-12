@@ -62,6 +62,10 @@ const MARGIN_FRACTION = 0.08;
 const PROSE_CELL_CHARS = 60;
 
 const PAGE_NUMBER = /^(page\s+)?\d+(\s*(of|\/)\s*\d+)?$|^[-–]\s*\d+\s*[-–]$/i;
+// A table-of-contents entry: dot leaders ending in a page number, as in
+// "2.3 Authenticators ........ 14". Contents pages repeat every heading
+// with no content, so they crowd real passages out of search results.
+const TOC_ENTRY = /(?:\.\s?){4,}\s*(?:\d{1,4}|[ivxlc]{1,6})$|…\s*(?:\d{1,4}|[ivxlc]{1,6})$/i;
 
 function boxOf(item: RawItem, page: RawPage): Box {
   const top = item.baseline - item.fontSize * 0.85;
@@ -169,7 +173,10 @@ export function joinPlaced(parts: PlacedText[], separator: string): PlacedText {
 const marginKey = (text: string) =>
   text.toLowerCase().replace(/\d+/g, '#').replace(/\s+/g, ' ').trim();
 
-/** Drops page numbers, and lines repeated in the margins of most pages. */
+/**
+ * Drops page numbers, table-of-contents entries, and lines repeated in the
+ * margins of most pages.
+ */
 function removeRunningLines(pages: Array<{ page: RawPage; lines: Line[] }>): void {
   const inMargin = (line: Line, page: RawPage) =>
     line.baseline < page.height * MARGIN_FRACTION ||
@@ -185,6 +192,9 @@ function removeRunningLines(pages: Array<{ page: RawPage; lines: Line[] }>): voi
   const repeatedOn = Math.max(3, Math.ceil(pages.length * 0.6));
   for (const entry of pages) {
     entry.lines = entry.lines.filter((line) => {
+      if (TOC_ENTRY.test(line.text.trim())) {
+        return false;
+      }
       if (!inMargin(line, entry.page)) {
         return true;
       }
