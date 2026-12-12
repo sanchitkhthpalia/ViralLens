@@ -12,6 +12,11 @@
 //      finds nothing,
 //   6. writes eval/results.md, prints the summary and deletes both users.
 //
+// Limits: each run signs up 2 users (AUTH_SIGNUP_MAX_PER_IP, default 5 an hour)
+// and each user asks every case (QUESTIONS_PER_HOUR must be at least twice
+// the number of cases, on the api and here). One run uses about 75K Groq
+// tokens of the free tier's 200K a day.
+//
 // Env: EVAL_API_URL (default http://localhost:<PORT>), EVAL_PACE_SECONDS
 // (default 30), EVAL_ONLY (comma-separated case ids), EVAL_KEEP_USERS=true.
 import { readFileSync } from 'node:fs';
@@ -180,14 +185,13 @@ async function main(): Promise<void> {
   };
   const a = new EvalUser(baseUrl, config.WEB_ORIGIN);
   const b = new EvalUser(baseUrl, config.WEB_ORIGIN);
-  await a.signUp();
-  await b.signUp();
-  log(`Users created. Uploading ${suite.documents.length} files as user A:`);
-
   const results: CaseResult[] = [];
   let retrieval: RetrievalRow[] = [];
   let ids = new Map<string, string>();
   try {
+    await a.signUp();
+    await b.signUp();
+    log(`Users created. Uploading ${suite.documents.length} files as user A:`);
     ids = await ingest(a, info);
 
     log(`Asking ${cases.length} questions, one every ${paceMs / 1000} s:`);
@@ -233,8 +237,11 @@ async function main(): Promise<void> {
       log('Details in eval/results.md');
     }
     if (!keepUsers) {
-      await a.deleteAccount().catch((e: unknown) => log(`Couldn't delete user A: ${String(e)}`));
-      await b.deleteAccount().catch((e: unknown) => log(`Couldn't delete user B: ${String(e)}`));
+      // A user whose signup failed has no id and nothing to delete.
+      if (a.id)
+        await a.deleteAccount().catch((e: unknown) => log(`Couldn't delete user A: ${String(e)}`));
+      if (b.id)
+        await b.deleteAccount().catch((e: unknown) => log(`Couldn't delete user B: ${String(e)}`));
     }
   }
   // The local models keep worker threads alive.
