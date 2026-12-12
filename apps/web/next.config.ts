@@ -15,7 +15,18 @@ const maxFileSizeMb = Number(process.env.MAX_FILE_SIZE_MB ?? '10');
 const nextConfig: NextConfig = {
   output: 'standalone',
   outputFileTracingRoot: repoRoot,
-  turbopack: { root: repoRoot },
+  turbopack: {
+    root: repoRoot,
+    // pdf.js's modern build calls APIs that only the newest browsers have
+    // (Uint8Array.prototype.toHex, Map.prototype.getOrInsertComputed), so
+    // opening a citation crashed the page in Chrome 134. The legacy build
+    // supports Chrome 125+ and Safari 18; these are react-pdf's documented
+    // aliases. The worker path in components/chat/pdf-view.tsx matches.
+    resolveAlias: {
+      'pdfjs-dist': 'pdfjs-dist/legacy/build/pdf.mjs',
+      'pdfjs-dist/web/pdf_viewer.mjs': 'pdfjs-dist/legacy/web/pdf_viewer.mjs',
+    },
+  },
   transpilePackages: ['@docchat/shared'],
   poweredByHeader: false,
   experimental: {

@@ -6,9 +6,10 @@ import { Document, Page, pdfjs } from 'react-pdf';
 import { Button, Skeleton } from '../ui';
 
 // pdf.js parses in a web worker, served from this origin as part of the
-// build (react-pdf's documented setup for bundlers).
+// build (react-pdf's documented setup for bundlers). The legacy build, like
+// the main module aliased in next.config.ts, so older browsers can run it.
 pdfjs.GlobalWorkerOptions.workerSrc = new URL(
-  'pdfjs-dist/build/pdf.worker.min.mjs',
+  'pdfjs-dist/legacy/build/pdf.worker.min.mjs',
   import.meta.url,
 ).toString();
 

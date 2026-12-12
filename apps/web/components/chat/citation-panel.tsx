@@ -2,7 +2,7 @@
 
 import type { CitationDto } from '@docchat/shared';
 import dynamic from 'next/dynamic';
-import { useEffect, useRef, useState } from 'react';
+import { Component, useEffect, useRef, useState, type ReactNode } from 'react';
 import { fileUrl, locatorLabel, sourceLabel } from '../../lib/citations';
 import { XIcon } from '../icons';
 import { Badge, Skeleton } from '../ui';
@@ -12,6 +12,32 @@ const PdfView = dynamic(() => import('./pdf-view'), {
   ssr: false,
   loading: () => <Skeleton className="aspect-[1/1.414] w-full" />,
 });
+
+/**
+ * Keeps a failure in the PDF preview (a browser pdf.js can't run in, a chunk
+ * that fails to load) inside the panel. Without it the error reaches the
+ * route and the whole chat page is replaced by an error screen, although the
+ * quote above the preview is all the user needs to check the answer.
+ */
+class PreviewBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+  override state = { failed: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  override render() {
+    if (this.state.failed) {
+      return (
+        <p className="rounded-md border border-line bg-neutral-50 px-4 py-3 text-sm text-muted">
+          The page preview can&apos;t be shown in this browser. The quote above is copied exactly
+          from the document.
+        </p>
+      );
+    }
+    return this.props.children;
+  }
+}
 
 /**
  * The side panel for one citation: where it comes from, the exact quote,
@@ -92,7 +118,9 @@ export function CitationPanel({
           </p>
         )}
         {locator?.kind === 'page' && url && citation.quote && (
-          <PdfView key={url} url={url} page={page} boxes={locator.boxes} onPageChange={setPage} />
+          <PreviewBoundary key={url}>
+            <PdfView url={url} page={page} boxes={locator.boxes} onPageChange={setPage} />
+          </PreviewBoundary>
         )}
         {locator?.kind === 'section' && (
           <p className="text-sm text-muted">
