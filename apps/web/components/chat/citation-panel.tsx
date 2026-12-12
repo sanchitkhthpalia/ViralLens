@@ -4,7 +4,8 @@ import type { CitationDto } from '@docchat/shared';
 import dynamic from 'next/dynamic';
 import { useEffect, useRef, useState } from 'react';
 import { fileUrl, locatorLabel, sourceLabel } from '../../lib/citations';
-import { Badge, Button, Skeleton } from '../ui';
+import { XIcon } from '../icons';
+import { Badge, Skeleton } from '../ui';
 
 // pdf.js only runs in the browser.
 const PdfView = dynamic(() => import('./pdf-view'), {
@@ -44,17 +45,14 @@ export function CitationPanel({
   const url = fileUrl(citation);
   const where = locatorLabel(citation);
   return (
-    <aside
-      aria-labelledby="citation-heading"
-      className="flex h-full flex-col border-line bg-white lg:rounded-lg lg:border"
-    >
-      <div className="flex items-start justify-between gap-4 border-b border-line px-5 py-4">
+    <aside aria-labelledby="citation-heading" className="flex h-full flex-col bg-white">
+      <div className="flex items-start justify-between gap-4 border-b border-line px-5 py-3.5">
         <div className="min-w-0">
           <h2
             id="citation-heading"
             ref={heading}
             tabIndex={-1}
-            className="font-serif text-lg focus:outline-none"
+            className="text-base font-semibold tracking-tight focus:outline-none"
           >
             {citation.kind === 'nearby' ? 'Closest passage' : `Source ${citation.ordinal}`}
           </h2>
@@ -68,13 +66,18 @@ export function CitationPanel({
             </div>
           )}
         </div>
-        <Button variant="ghost" onClick={onClose} aria-label="Close source">
-          Close
-        </Button>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close source"
+          className="rounded-lg p-1.5 text-zinc-400 transition hover:bg-zinc-100 hover:text-ink"
+        >
+          <XIcon size={18} />
+        </button>
       </div>
       <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4">
         {citation.quote ? (
-          <blockquote className="border-l-2 border-amber-400 pl-3 font-serif text-[0.95rem] leading-relaxed">
+          <blockquote className="rounded-xl bg-amber-50 px-4 py-3 text-[0.93rem] leading-relaxed text-amber-950 ring-1 ring-amber-200 ring-inset">
             {citation.quote}
           </blockquote>
         ) : (

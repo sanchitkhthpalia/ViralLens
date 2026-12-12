@@ -49,12 +49,12 @@ function Account() {
   return (
     <div className="max-w-2xl space-y-8">
       <div>
-        <h1 className="font-serif text-3xl tracking-tight">Account</h1>
+        <h1 className="font-display text-4xl tracking-tight">Account</h1>
         <p className="mt-1 text-sm text-muted">{user?.email}</p>
       </div>
 
       <section className="rounded-lg border border-line bg-white p-6">
-        <h2 className="font-serif text-xl">Usage</h2>
+        <h2 className="text-base font-semibold tracking-tight">Usage</h2>
         {usage.resource.state === 'ready' ? (
           <p className="mt-2 text-sm">
             {formatMegabytes(usage.resource.data.storage.usedBytes)} of{' '}
@@ -73,7 +73,7 @@ function Account() {
       </section>
 
       <section className="rounded-lg border border-red-200 bg-white p-6">
-        <h2 className="font-serif text-xl">Delete account</h2>
+        <h2 className="text-base font-semibold tracking-tight">Delete account</h2>
         <p className="mt-2 text-sm text-muted">
           Removes your account and everything in it: every document and version, their files,
           passages and summaries, and all your chats.

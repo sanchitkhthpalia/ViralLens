@@ -56,7 +56,7 @@ export function WakeGate({ children }: { children: ReactNode }) {
     <main className="flex min-h-screen items-center justify-center px-6">
       <div className="max-w-md text-center" role="status" aria-live="polite">
         <Spinner className="h-6 w-6 text-accent" />
-        <p className="mt-4 font-serif text-xl">
+        <p className="mt-4 text-base font-semibold tracking-tight">
           Waking up the server, this can take up to a minute on the free tier
         </p>
         <p className="mt-2 text-sm text-muted">

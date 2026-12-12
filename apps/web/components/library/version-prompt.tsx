@@ -53,7 +53,7 @@ export function VersionPrompt({
   }
 
   return (
-    <div className="mt-3 rounded-md border border-accent/25 bg-accent-soft px-4 py-3 text-sm">
+    <div className="mt-3 rounded-xl bg-accent-soft px-4 py-3 text-sm ring-1 ring-indigo-200 ring-inset">
       <p>
         Is this a new version of <span className="font-medium">{suggestion.title}</span>?{' '}
         <span className="text-muted">It has {reasons.join(' and ')}.</span>

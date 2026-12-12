@@ -16,3 +16,6 @@ next-env.d.ts
 
 .DS_Store
 *.log
+
+# Written by next dev for AI agents; the project guide is CLAUDE.md.
+apps/web/AGENTS.md

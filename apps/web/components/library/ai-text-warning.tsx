@@ -3,7 +3,7 @@ export function AiTextWarning({ className = '' }: { className?: string }) {
   return (
     <div
       role="note"
-      className={`rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950 ${className}`}
+      className={`rounded-xl bg-amber-50 px-3.5 py-2.5 ring-1 ring-amber-200 ring-inset text-sm text-amber-950 ${className}`}
     >
       <p className="font-medium">This document contains text addressed to AI systems</p>
       <p className="mt-0.5 text-xs">

@@ -5,6 +5,7 @@ import { useRef, useState, type DragEvent } from 'react';
 import { uploadFile } from '../../lib/api';
 import { formatMegabytes } from '../../lib/format';
 import { ACCEPT, checkFile } from '../../lib/upload-checks';
+import { UploadIcon } from '../icons';
 import { Button, ProgressBar } from '../ui';
 
 interface Item {
@@ -92,17 +93,22 @@ export function UploadZone({
         }}
         onDragLeave={() => setDragging(false)}
         onDrop={onDrop}
-        className={`rounded-lg border-2 border-dashed text-center transition-colors ${compact ? 'px-4 py-5' : 'px-6 py-10'} ${dragging ? 'border-accent bg-accent-soft' : 'border-line bg-white'}`}
+        className={`relative rounded-2xl border-2 border-dashed text-center transition-all ${compact ? 'px-4 py-6' : 'px-6 py-10'} ${dragging ? 'scale-[1.01] border-accent bg-accent-soft' : 'border-zinc-300 bg-white hover:border-zinc-400'}`}
       >
-        <p className={compact ? 'text-sm' : 'font-serif text-lg'}>
+        <div
+          className={`mx-auto flex h-11 w-11 items-center justify-center rounded-xl transition ${dragging ? 'bg-accent text-white' : 'bg-zinc-100 text-zinc-500'}`}
+        >
+          <UploadIcon size={20} />
+        </div>
+        <p className="mt-3 text-sm font-medium text-ink">
           {targetDocumentId ? 'Drop the new version here' : 'Drop PDF, Word or text files here'}
         </p>
         <p className="mt-1 text-xs text-muted">
           {usage ? `Up to ${formatMegabytes(usage.maxFileBytes)} per file. ` : ''}
-          Scanned pages are read with OCR, which takes longer.
+          Scanned pages are read with OCR.
         </p>
         <Button variant="secondary" className="mt-4" onClick={() => input.current?.click()}>
-          {targetDocumentId ? 'Choose file' : 'Choose files'}
+          {targetDocumentId ? 'Choose file' : 'Browse files'}
         </Button>
         <input
           ref={input}
@@ -122,7 +128,10 @@ export function UploadZone({
       {items.length > 0 && (
         <ul className="mt-3 space-y-2" aria-label="Uploads">
           {items.map((item) => (
-            <li key={item.key} className="rounded-md border border-line bg-white px-4 py-3">
+            <li
+              key={item.key}
+              className="animate-rise rounded-xl bg-white px-4 py-3 shadow-xs ring-1 ring-line"
+            >
               <div className="flex items-baseline justify-between gap-4">
                 <span className="truncate text-sm font-medium">{item.name}</span>
                 <span className="shrink-0 text-xs text-muted">{formatMegabytes(item.size)}</span>

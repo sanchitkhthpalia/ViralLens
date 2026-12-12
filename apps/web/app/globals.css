@@ -1,19 +1,21 @@
 @import 'tailwindcss';
 
 /*
- * One accent colour, a deep ink blue. Red and amber appear only for
- * destructive actions and warnings.
+ * Neutral zinc surfaces with one accent, indigo. Amber marks warnings and
+ * highlights, red only destructive actions. Geist for the interface, a
+ * display serif for page titles.
  */
 @theme {
-  --color-accent: #1f4e8c;
-  --color-accent-strong: #163a69;
-  --color-accent-soft: #eaf0f8;
-  --color-ink: #17191c;
-  --color-muted: #5b6270;
-  --color-line: #e3e5e9;
-  --color-paper: #fbfbfa;
-  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
-  --font-serif: var(--font-source-serif), ui-serif, Georgia, serif;
+  --color-accent: #4f46e5;
+  --color-accent-strong: #4338ca;
+  --color-accent-soft: #eef2ff;
+  --color-ink: #18181b;
+  --color-muted: #71717a;
+  --color-line: #e4e4e7;
+  --color-paper: #fafafa;
+  --font-sans: var(--font-geist), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-instrument), ui-serif, Georgia, serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
 }
 
 @layer base {
@@ -22,14 +24,33 @@
   }
   body {
     @apply bg-paper font-sans text-ink antialiased;
+    font-feature-settings: 'ss01', 'cv11';
+  }
+  ::selection {
+    background: var(--color-accent-soft);
   }
   :focus-visible {
     outline: 2px solid var(--color-accent);
     outline-offset: 2px;
   }
   dialog::backdrop {
-    background: rgb(23 25 28 / 0.35);
+    background: rgb(24 24 27 / 0.4);
+    backdrop-filter: blur(2px);
   }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.animate-rise {
+  animation: rise 0.25s ease-out both;
 }
 
 @media (prefers-reduced-motion: reduce) {

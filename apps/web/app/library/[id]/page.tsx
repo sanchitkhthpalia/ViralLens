@@ -97,7 +97,7 @@ function DocumentDetail() {
         </Link>
         <div className="mt-2 flex flex-wrap items-start justify-between gap-4">
           <div className="min-w-0">
-            <h1 className="font-serif text-3xl tracking-tight break-words">{data.title}</h1>
+            <h1 className="font-display text-4xl tracking-tight break-words">{data.title}</h1>
             <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-muted">
               <StatusBadge version={latest} />
               {current?.documentType && <Badge tone="accent">{current.documentType}</Badge>}
@@ -147,7 +147,7 @@ function DocumentDetail() {
 
       <section aria-labelledby="versions-heading">
         <div className="flex items-center justify-between gap-4">
-          <h2 id="versions-heading" className="font-serif text-xl">
+          <h2 id="versions-heading" className="text-base font-semibold tracking-tight">
             Versions
           </h2>
           <Button
@@ -215,7 +215,7 @@ function Summary({ document, version }: { document: DocumentDto; version: Versio
       aria-labelledby="summary-heading"
       className="rounded-lg border border-line bg-white p-6"
     >
-      <h2 id="summary-heading" className="font-serif text-xl">
+      <h2 id="summary-heading" className="text-base font-semibold tracking-tight">
         Summary
       </h2>
       {version.summaryStatus === 'pending' && (
@@ -240,9 +240,7 @@ function Summary({ document, version }: { document: DocumentDto; version: Versio
       )}
       {version.summaryStatus === 'done' && version.summary && (
         <>
-          <p className="mt-3 max-w-prose font-serif text-[1.05rem] leading-relaxed">
-            {version.summary}
-          </p>
+          <p className="mt-3 max-w-prose text-[1.05rem] leading-relaxed">{version.summary}</p>
           <p className="mt-2 text-xs text-muted">
             Written by an AI model from the headings and section openings, so check details in the
             document itself.

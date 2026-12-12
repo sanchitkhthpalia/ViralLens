@@ -17,10 +17,24 @@ export const isWorking = (version: VersionDto | undefined) =>
 
 /** A short status badge for a version. */
 export function StatusBadge({ version }: { version: VersionDto }) {
-  if (version.status === 'ready') return <Badge tone="success">Ready</Badge>;
-  if (version.status === 'failed') return <Badge tone="error">Couldn&apos;t read</Badge>;
-  if (version.status === 'queued') return <Badge>Queued</Badge>;
-  return <Badge tone="accent">Reading</Badge>;
+  if (version.status === 'ready')
+    return (
+      <Badge tone="success" dot>
+        Ready
+      </Badge>
+    );
+  if (version.status === 'failed')
+    return (
+      <Badge tone="error" dot>
+        Couldn&apos;t read
+      </Badge>
+    );
+  if (version.status === 'queued') return <Badge dot>Queued</Badge>;
+  return (
+    <Badge tone="accent" dot>
+      Reading
+    </Badge>
+  );
 }
 
 /** Progress of a version being read: "Reading page 3 of 12". */

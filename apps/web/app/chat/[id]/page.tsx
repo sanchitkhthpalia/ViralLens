@@ -20,14 +20,15 @@ import {
   QuestionBubble,
 } from '../../../components/chat/message';
 import { SourcePicker } from '../../../components/chat/source-picker';
-import { Button, EmptyState, Notice, Skeleton } from '../../../components/ui';
+import { ArrowUpIcon, ShieldCheckIcon, SparkIcon } from '../../../components/icons';
+import { Notice, Skeleton } from '../../../components/ui';
 import { streamAnswer, type ApiError } from '../../../lib/api';
 import { formatReset } from '../../../lib/format';
 import { useResource } from '../../../lib/use-resource';
 
 export default function ConversationPage() {
   return (
-    <AppShell wide>
+    <AppShell fill>
       <Suspense>
         <Conversation />
       </Suspense>
@@ -135,7 +136,7 @@ function Conversation() {
 
   if (conversation.resource.state === 'loading') {
     return (
-      <div className="mx-auto max-w-3xl space-y-4" aria-label="Loading chat">
+      <div className="mx-auto max-w-3xl space-y-4 px-6 py-10" aria-label="Loading chat">
         <Skeleton className="ml-auto h-10 w-1/2" />
         <Skeleton className="h-24 w-full" />
       </div>
@@ -144,7 +145,11 @@ function Conversation() {
   if (conversation.resource.state === 'error') {
     const notFound = conversation.resource.error.status === 404;
     return (
-      <Notice tone="error" title={notFound ? 'Chat not found' : "This chat couldn't be loaded"}>
+      <Notice
+        className="m-8"
+        tone="error"
+        title={notFound ? 'Chat not found' : "This chat couldn't be loaded"}
+      >
         {notFound ? null : conversation.resource.error.error}{' '}
         <Link href="/chat" className="underline">
           All chats
@@ -157,83 +162,122 @@ function Conversation() {
   const documents = docs.resource.state === 'ready' ? docs.resource.data.documents : null;
   const activeKey = open ? citationKey(open) : null;
 
+  // Suggested questions from the documents in scope, for the empty chat.
+  const suggestions = (documents ?? [])
+    .filter((d) => scope.length === 0 || scope.includes(d.id))
+    .flatMap((d) => d.versions.find((v) => v.isCurrent)?.suggestedQuestions.slice(0, 2) ?? [])
+    .slice(0, 4);
+
   return (
-    <div className={`grid gap-6 ${open ? 'lg:grid-cols-[minmax(0,1fr)_minmax(0,34rem)]' : ''}`}>
-      <div className={`mx-auto flex w-full max-w-3xl flex-col ${open ? 'lg:mx-0 lg:ml-auto' : ''}`}>
-        <div className="mb-6 flex items-baseline justify-between gap-4">
-          <h1 className="truncate font-serif text-2xl tracking-tight">{title}</h1>
-          <Link href="/chat" className="shrink-0 text-sm text-muted hover:text-ink">
-            All chats
-          </Link>
-        </div>
+    <div className="flex h-[calc(100dvh-3.5rem)] lg:h-screen">
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="flex h-14 shrink-0 items-center justify-between gap-4 border-b border-line bg-white/80 px-6 backdrop-blur">
+          <h1 className="truncate text-sm font-semibold">{title}</h1>
+          <span className="flex shrink-0 items-center gap-1.5 text-xs text-muted">
+            <ShieldCheckIcon size={14} className="text-emerald-600" />
+            Answers are checked against your documents
+          </span>
+        </header>
 
-        <div className="space-y-6 pb-4" aria-live="polite">
-          {messages.length === 0 && !pending && (
-            <EmptyState title="Ask about your documents">
-              Answers quote the exact passages they come from. If your documents don&apos;t say,
-              DocChat tells you so instead of guessing.
-            </EmptyState>
-          )}
-          {messages.map((message) =>
-            message.role === 'user' ? (
-              <QuestionBubble key={message.id} content={message.content} />
-            ) : (
-              <AnswerView
-                key={message.id}
-                message={message}
-                onOpenCitation={setOpen}
-                activeKey={activeKey}
-              />
-            ),
-          )}
-          {pending && (
-            <>
-              <QuestionBubble content={pending.question} />
-              <AnswerProgress stage={pending.stage} />
-            </>
-          )}
-          {error && <ChatError error={error} />}
-          <div ref={bottom} />
-        </div>
-
-        <form
-          onSubmit={submit}
-          className="sticky bottom-0 mt-2 border-t border-line bg-paper pt-4 pb-6"
-        >
-          <label htmlFor="question" className="sr-only">
-            Your question
-          </label>
-          <textarea
-            id="question"
-            rows={2}
-            value={draft}
-            maxLength={QUESTION_MAX_LENGTH}
-            onChange={(e) => setDraft(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-                e.preventDefault();
-                e.currentTarget.form?.requestSubmit();
-              }
-            }}
-            placeholder="Ask a question about your documents"
-            className="block w-full resize-none rounded-lg border border-line bg-white px-4 py-3 text-[0.95rem] focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20"
-          />
-          <div className="mt-2 flex items-center justify-between gap-3">
-            <SourcePicker documents={documents} selected={scope} onChange={setScope} />
-            <div className="flex items-center gap-3">
-              <span className="hidden text-xs text-muted sm:inline">
-                Enter to send, Shift+Enter for a new line
-              </span>
-              <Button type="submit" variant="primary" disabled={!draft.trim() || pending !== null}>
-                Ask
-              </Button>
-            </div>
+        <div className="flex-1 overflow-y-auto">
+          <div className="mx-auto max-w-3xl space-y-8 px-6 py-8" aria-live="polite">
+            {messages.length === 0 && !pending && (
+              <div className="animate-rise pt-10 text-center sm:pt-20">
+                <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-ink text-white shadow-lg shadow-zinc-900/10">
+                  <SparkIcon size={22} />
+                </div>
+                <h2 className="mt-5 font-display text-4xl tracking-tight">
+                  What would you like to know?
+                </h2>
+                <p className="mx-auto mt-2 max-w-md text-sm text-muted">
+                  Every answer quotes the passage it comes from. If your documents don&apos;t say,
+                  DocChat tells you instead of guessing.
+                </p>
+                {suggestions.length > 0 && (
+                  <ul className="mx-auto mt-8 grid max-w-2xl gap-2.5 text-left sm:grid-cols-2">
+                    {suggestions.map((question) => (
+                      <li key={question}>
+                        <button
+                          type="button"
+                          onClick={() => void ask(question)}
+                          className="h-full w-full rounded-xl bg-white px-4 py-3 text-sm text-zinc-700 shadow-xs ring-1 ring-line transition hover:-translate-y-0.5 hover:text-ink hover:shadow-md hover:ring-zinc-300"
+                        >
+                          {question}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
+            {messages.map((message) =>
+              message.role === 'user' ? (
+                <QuestionBubble key={message.id} content={message.content} />
+              ) : (
+                <AnswerView
+                  key={message.id}
+                  message={message}
+                  onOpenCitation={setOpen}
+                  activeKey={activeKey}
+                />
+              ),
+            )}
+            {pending && (
+              <>
+                <QuestionBubble content={pending.question} />
+                <AnswerProgress stage={pending.stage} />
+              </>
+            )}
+            {error && <ChatError error={error} />}
+            <div ref={bottom} />
           </div>
-        </form>
+        </div>
+
+        <div className="shrink-0 px-6 pb-5">
+          <form
+            onSubmit={submit}
+            className="mx-auto max-w-3xl rounded-2xl bg-white p-2 shadow-lg shadow-zinc-900/5 ring-1 ring-line transition focus-within:ring-2 focus-within:ring-accent"
+          >
+            <label htmlFor="question" className="sr-only">
+              Your question
+            </label>
+            <textarea
+              id="question"
+              rows={2}
+              value={draft}
+              maxLength={QUESTION_MAX_LENGTH}
+              onChange={(e) => setDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                  e.preventDefault();
+                  e.currentTarget.form?.requestSubmit();
+                }
+              }}
+              placeholder="Ask a question about your documents"
+              className="block w-full resize-none border-0 bg-transparent px-3 py-2 text-[0.95rem] placeholder:text-zinc-400 focus:outline-none"
+            />
+            <div className="flex items-center justify-between gap-3 px-1">
+              <SourcePicker documents={documents} selected={scope} onChange={setScope} />
+              <div className="flex items-center gap-3">
+                <span className="hidden text-[0.7rem] text-zinc-400 sm:inline">
+                  Enter to send · Shift+Enter for a new line
+                </span>
+                <button
+                  type="submit"
+                  aria-label="Ask"
+                  disabled={!draft.trim() || pending !== null}
+                  className="flex h-8 w-8 items-center justify-center rounded-lg bg-ink text-white transition hover:bg-zinc-800 active:scale-95 disabled:bg-zinc-200 disabled:text-zinc-400"
+                >
+                  <ArrowUpIcon size={16} />
+                </button>
+              </div>
+            </div>
+          </form>
+        </div>
       </div>
 
       {open && (
-        <div className="fixed inset-0 z-30 bg-white lg:sticky lg:inset-auto lg:top-6 lg:z-auto lg:h-[calc(100vh-7rem)] lg:bg-transparent">
+        <div className="fixed inset-0 z-30 bg-white lg:static lg:z-auto lg:w-[min(36rem,45vw)] lg:shrink-0 lg:border-l lg:border-line">
           <CitationPanel key={citationKey(open)} citation={open} onClose={closePanel} />
         </div>
       )}
