@@ -97,6 +97,59 @@ function markdownRow(cells: PlacedText[]): PlacedText {
  * - tables are their own chunks, as markdown, split by rows with the header
  *   row repeated in every piece.
  */
+const CAPTION_MAX_CHARS = 300;
+
+/**
+ * Captions for tables, by block index: the short title lines just above a
+ * table on its page (not sentences), such as "Combined Statements of Condition (in millions) 2023
+ * 2022". Financial statements often come out as several table fragments,
+ * split where a long row label wraps onto its own line; every fragment of
+ * one run gets the caption of the run's first table. A run ends at a
+ * heading, a long paragraph or a new page. The caption goes into the chunk's
+ * heading path, which the embedder and reranker read; the stored content
+ * that quotes are checked against is unchanged.
+ */
+function tableCaptions(blocks: readonly Block[]): Map<number, string> {
+  const captions = new Map<number, string>();
+  let inRun = false;
+  let runPage: number | null = null;
+  let caption = '';
+
+  const captionBefore = (index: number, page: number | null): string => {
+    const lines: string[] = [];
+    let chars = 0;
+    for (let j = index - 1; j >= 0; j--) {
+      const block = blocks[j];
+      if (!block || block.kind !== 'paragraph' || block.page !== page) break;
+      const text = block.text.replace(/\s+/g, ' ').trim();
+      // A sentence above a table is prose that introduces it, not its title.
+      if (/[.!?]$/.test(text) || chars + text.length > CAPTION_MAX_CHARS) break;
+      lines.unshift(text);
+      chars += text.length + 1;
+    }
+    return lines.join(' ');
+  };
+
+  blocks.forEach((block, index) => {
+    if (block.kind === 'table') {
+      const page = block.header.page;
+      if (!inRun || page !== runPage) {
+        caption = captionBefore(index, page);
+        inRun = true;
+        runPage = page;
+      }
+      if (caption) captions.set(index, caption);
+      return;
+    }
+    const fragmentLabel =
+      block.kind === 'paragraph' &&
+      block.page === runPage &&
+      block.text.length <= CAPTION_MAX_CHARS;
+    if (!fragmentLabel) inRun = false;
+  });
+  return captions;
+}
+
 export function chunkDocument(doc: ParsedDocument, options: ChunkOptions): ChunkDraft[] {
   const count = options.countTokens ?? estimateTokens;
   const blocks = doc.blocks;
@@ -115,6 +168,7 @@ export function chunkDocument(doc: ParsedDocument, options: ChunkOptions): Chunk
     }
   }
 
+  const captions = tableCaptions(blocks);
   const stack: Array<{ level: number; text: string }> = [];
   let pieces: Piece[] = [];
   let path: string[] = [];
@@ -267,6 +321,7 @@ export function chunkDocument(doc: ParsedDocument, options: ChunkOptions): Chunk
     blockIndex: number,
     prefix: Piece[],
   ): void {
+    const caption = captions.get(blockIndex);
     const header = markdownRow(block.header.cells);
     const rule: PlacedText = {
       text: `|${block.header.cells.map(() => ' --- |').join('')}`,
@@ -324,7 +379,7 @@ export function chunkDocument(doc: ParsedDocument, options: ChunkOptions): Chunk
         pageEnd,
         locator: locator(pageStart, pageEnd, [paragraphNo[blockIndex] ?? 0]),
         boxMap: spans.length ? toEntries(spans) : null,
-        headingPath: [...path],
+        headingPath: caption ? [...path, caption] : [...path],
         tokenCount: count(content),
       });
     });

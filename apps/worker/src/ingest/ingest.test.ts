@@ -12,6 +12,7 @@ import { parsePdf, type PdfOptions } from './pdf';
 import { runPipeline } from './pipeline';
 import { cleanText, estimateTokens, sentenceRanges } from './text';
 import { parseTxt } from './txt';
+import type { Block, ParsedDocument } from './types';
 
 const fixture = (name: string) =>
   readFileSync(path.join(import.meta.dirname, '../../test/fixtures', name));
@@ -488,5 +489,88 @@ describe('text helpers', () => {
   it('estimates WordPiece tokens on the high side', () => {
     expect(estimateTokens('The rent is 1,200 EUR.')).toBeGreaterThanOrEqual(7);
     expect(estimateTokens('')).toBe(0);
+  });
+});
+
+describe('table captions', () => {
+  const text = (t: string) => ({ text: t, spans: [] });
+  const para = (t: string, page: number | null = 6) => ({
+    kind: 'paragraph' as const,
+    page,
+    ...text(t),
+  });
+  const row = (cells: string[], page: number | null = 6) => ({ cells: cells.map(text), page });
+  const doc = (blocks: Block[]): ParsedDocument => ({
+    blocks,
+    pageCount: 7,
+    ocrPages: [],
+    locatorKind: 'page',
+  });
+  const table = (rows: string[][], page: number | null = 6) => ({
+    kind: 'table' as const,
+    header: row(rows[0] ?? [], page),
+    rows: rows.slice(1).map((r) => row(r, page)),
+  });
+
+  it('gives every fragment of a statement the title above its first table', () => {
+    const chunks = chunkDocument(
+      doc([
+        { kind: 'heading', level: 1, page: 2, ...text('Abbreviations') },
+        para('Combined Statements of Condition as of December 31, 2023 and 2022'),
+        para('(in millions) 2023 2022'),
+        table([
+          ['Gold certificates', '11,037', '11,037'],
+          ['Coin', '1,423', '1,209'],
+        ]),
+        para('Treasury securities, net (of which $47,388 is lent as of December 31, 2023 and'),
+        table([
+          ['2022, respectively)', '4,988,327', '5,729,247'],
+          ['Total assets', '7,835,559', '8,569,354'],
+        ]),
+        para('LIABILITIES AND CAPITAL'),
+        table([['Federal Reserve notes outstanding, net', '2,297,050', '2,258,961']]),
+        para('Note 1 describes the structure of the Reserve Banks. '.repeat(8)),
+        table([['Unrelated', '1', '2']]),
+      ]),
+      CHUNK,
+    );
+    const tables = chunks.filter((c) => c.contentType === 'table');
+    const title =
+      'Combined Statements of Condition as of December 31, 2023 and 2022 (in millions) 2023 2022';
+    expect(tables.slice(0, 3).map((c) => c.headingPath)).toEqual([
+      ['Abbreviations', title],
+      ['Abbreviations', title],
+      ['Abbreviations', title],
+    ]);
+    // After a long paragraph the run is over; the next table gets its own caption, here none.
+    expect(tables[3]?.headingPath).toEqual(['Abbreviations']);
+    // The stored content, which quotes are checked against, is unchanged.
+    expect(tables[1]?.content).not.toContain('Combined Statements');
+  });
+
+  it('does not take a sentence that introduces a table as its caption', () => {
+    const chunks = chunkDocument(
+      doc([
+        para('Rent schedule'),
+        para('The table lists every payment.'),
+        table([['May', '1200']]),
+      ]),
+      CHUNK,
+    );
+    expect(chunks.find((c) => c.contentType === 'table')?.headingPath).toEqual([]);
+  });
+
+  it('starts a new caption on a new page', () => {
+    const chunks = chunkDocument(
+      doc([
+        para('Statement A', 6),
+        table([['a', '1']], 6),
+        para('Statement B', 7),
+        table([['b', '2']], 7),
+      ]),
+      CHUNK,
+    );
+    const tables = chunks.filter((c) => c.contentType === 'table');
+    expect(tables.map((c) => c.headingPath)).toEqual([['Statement A'], ['Statement B']]);
   });
 });
