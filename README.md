@@ -4,6 +4,10 @@ Upload your own documents (PDF, DOCX, TXT) and ask questions in plain language. 
 from your documents, and every claim cites a passage you can check. If the evidence is weak, it says
 it couldn't find the answer instead of guessing.
 
+**Live: https://viral-lens-one.vercel.app** (web on Vercel, api and worker on Render, database on
+Neon, all free tiers). The api sleeps when idle, so the first visit can take up to a minute while it
+wakes; the page says so.
+
 Built from scratch: no RAG framework, no hosted parsing, no paid service. Embeddings, reranking and
 OCR run on the server; only the LLM call goes out, to Groq's free tier.
 
