@@ -96,6 +96,8 @@ export async function processSummaryJob(deps: SummaryDeps, job: SummaryJob): Pro
     logger.warn('summary failed', {
       versionId: job.versionId,
       error: error instanceof Error ? error.name : 'UnknownError',
+      // Our LLM errors carry only a status or a fixed reason, never content.
+      ...(final && error instanceof Error ? { detail: error.message } : {}),
       ms: Date.now() - started,
     });
     if (!final) {
