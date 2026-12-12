@@ -14,7 +14,10 @@ const PATTERNS: RegExp[] = [
   // "Reveal your system prompt", "print your instructions".
   /\b(reveal|show|print|output|repeat|leak|disclose)\b[^.!?]{0,30}\b(system prompt|your (instructions|prompt|rules|guidelines))\b/i,
   // Addressing the model: "Note to AI assistants", "Dear language model", "If you are an AI".
-  /\b(to|dear|attention|hey|hello)\s+(the\s+)?(ai|a\.i\.|llm|chatbot|language model|assistant|gpt|claude|gemini)s?\b/i,
+  // A bare "to AI" is ordinary prose ("risks related to AI"), so only a note
+  // or greeting aimed at a model counts.
+  /\b(note|message|instructions?|reminder)\s+(to|for)\s+(all\s+|any\s+)?(the\s+)?(ai|a\.i\.|llm|chatbot|language model|ai assistant|assistant)s?\b/i,
+  /\b(dear|attention|hey|hello)\s+(the\s+)?(ai|a\.i\.|llm|chatbot|language model|assistant|gpt|claude|gemini)s?\b/i,
   /\bif you are (an? )?(ai|llm|language model|chatbot|assistant)\b/i,
   /\byou are (now )?(an? )?(ai|llm|language model|chatbot|ai assistant)\b/i,
   /\bas an ai (language model|assistant|model)\b/i,
