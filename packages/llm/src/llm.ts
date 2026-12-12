@@ -126,6 +126,17 @@ export async function postJsonWithRetry(
       }
     }
     lastStatus = response.status;
+    if (response.status === 400) {
+      // With a strict JSON schema, Groq answers 400 json_validate_failed when
+      // the model's output didn't match it. That is a bad generation, not a
+      // bad request: try again. Only the error code is read; the body also
+      // holds the failed output, which never goes into an error or a log.
+      if ((await errorCode(response)) === 'json_validate_failed') {
+        if (attempt < retry.attempts) continue;
+        throw new LlmBadOutputError('LLM output failed schema validation');
+      }
+      break;
+    }
     // Drain the body without reading it into an error.
     await response.body?.cancel().catch(() => undefined);
     if (!RETRYABLE.has(response.status) || attempt === retry.attempts) break;
@@ -141,6 +152,16 @@ export async function postJsonWithRetry(
     throw new LlmBusyError(`LLM rate limited (status ${lastStatus})`);
   }
   throw new LlmUnavailableError(`LLM request failed (status ${lastStatus ?? 'none'})`);
+}
+
+/** The provider's error code from an error response, or null. Nothing else is kept. */
+async function errorCode(response: Response): Promise<string | null> {
+  try {
+    const body = (await response.json()) as { error?: { code?: unknown } } | null;
+    return typeof body?.error?.code === 'string' ? body.error.code : null;
+  } catch {
+    return null;
+  }
 }
 
 function backoff(retry: RetryOptions, attempt: number): number {

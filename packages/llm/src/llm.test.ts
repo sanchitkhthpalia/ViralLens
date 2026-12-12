@@ -123,6 +123,27 @@ describe('groqLlm', () => {
     expect(fetch.requests).toHaveLength(1);
   });
 
+  it('retries output that failed the schema, and keeps the failed output out of the error', async () => {
+    const invalid = () =>
+      new Response(
+        JSON.stringify({
+          error: { code: 'json_validate_failed', failed_generation: 'SECRET-DOC-TEXT' },
+        }),
+        { status: 400, headers: { 'content-type': 'application/json' } },
+      );
+    const recovered = fakeFetch([invalid, ok({ a: 3 })]);
+    const reply = await groqLlm(groqConfig, { fetch: recovered.impl, retry }).completeJson(request);
+    expect(reply.json).toEqual({ a: 3 });
+
+    const stuck = fakeFetch([invalid, invalid, invalid]);
+    const error = await groqLlm(groqConfig, { fetch: stuck.impl, retry })
+      .completeJson(request)
+      .catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(LlmBadOutputError);
+    expect(String(error)).not.toContain('SECRET-DOC-TEXT');
+    expect(stuck.requests).toHaveLength(3);
+  });
+
   it('rejects content that is not JSON', async () => {
     const fetch = fakeFetch([
       () => Response.json({ choices: [{ message: { content: 'not json' } }] }),
